@@ -1,3 +1,6 @@
+const HIZ = 25
+; // topun hızı: saniyede kaç kare
+
 // Haritadaki sayıların anlamları
 const BOS = 0;    // boyanmamış yol
 const DUVAR = 1;
@@ -30,6 +33,12 @@ const BASLANGIC_KONUMU = { satir: 1, sutun: 1 };
 let harita; // harita[satir][sutun]
 let oyuncu;
 let bitti;
+let kayma; // süren kaymanın bilgileri, top duruyorsa null
+let siradakiYon; // kayarken basılan son yön, yoksa null
+
+// Animasyon döngüsünün durumu
+let animasyonId;
+let oncekiZaman;
 
 // Her ok tuşunun satır ve sütunu ne kadar değiştirdiği
 const YONLER = {
@@ -52,6 +61,8 @@ function yenidenBaslat() {
   oyuncu = { ...BASLANGIC_KONUMU };
   harita[oyuncu.satir][oyuncu.sutun] = BOYALI;
   bitti = false;
+  kayma = null;
+  siradakiYon = null;
 }
 
 function kazandiMi() {
@@ -59,18 +70,59 @@ function kazandiMi() {
   return harita.every((satir) => !satir.includes(BOS));
 }
 
+// Top duruyorsa kaymayı başlatır, kayıyorsa yönü hafızaya alır.
+// Yeni bir kayma başladıysa true döndürür.
 function hareketEt(yon) {
-  if (bitti) return;
-
-  // Sıradaki kare duvar olmadığı sürece ilerle.
-  // Dış kenarlar hep duvar olduğu için harita dışına çıkılamaz.
-  while (harita[oyuncu.satir + yon.satir][oyuncu.sutun + yon.sutun] !== DUVAR) {
-    oyuncu.satir += yon.satir;
-    oyuncu.sutun += yon.sutun;
-    harita[oyuncu.satir][oyuncu.sutun] = BOYALI;
+  if (bitti) return false;
+  if (kayma) {
+    siradakiYon = yon; // top durunca kullanılacak; eskisinin yerine geçer
+    return false;
   }
 
-  bitti = kazandiMi();
+  // Duvara kadar kaç kare var?
+  // Dış kenarlar hep duvar olduğu için harita dışına çıkılamaz.
+  let mesafe = 0;
+  while (
+    harita[oyuncu.satir + yon.satir * (mesafe + 1)][
+      oyuncu.sutun + yon.sutun * (mesafe + 1)
+    ] !== DUVAR
+  ) {
+    mesafe++;
+  }
+  if (mesafe === 0) return false;
+
+  kayma = { yon, mesafe, baslangic: { ...oyuncu }, gidilen: 0, boyanan: 0 };
+  return true;
+}
+
+// Topu geçen süre kadar ilerletir
+function kaymayiIlerlet(saniye) {
+  const { yon, mesafe, baslangic } = kayma;
+
+  // yol = hız x zaman, ama hedefi aşma
+  kayma.gidilen = Math.min(kayma.gidilen + HIZ * saniye, mesafe);
+  oyuncu.satir = baslangic.satir + yon.satir * kayma.gidilen;
+  oyuncu.sutun = baslangic.sutun + yon.sutun * kayma.gidilen;
+
+  // Topun merkezinin girdiği kareleri boya. Yavaş ekranda top bir adımda
+  // birkaç kare geçebilir; döngü sayesinde hiçbiri atlanmaz.
+  while (kayma.boyanan < Math.round(kayma.gidilen)) {
+    kayma.boyanan++;
+    const satir = baslangic.satir + yon.satir * kayma.boyanan;
+    const sutun = baslangic.sutun + yon.sutun * kayma.boyanan;
+    harita[satir][sutun] = BOYALI;
+  }
+
+  if (kayma.gidilen === mesafe) {
+    kayma = null; // top durdu
+    bitti = kazandiMi();
+
+    // Hafızadaki yönü boşalt ve beklemeden o yöne kay.
+    // Bölüm bittiyse hareketEt hiçbir şey yapmaz.
+    const yeniYon = siradakiYon;
+    siradakiYon = null;
+    if (yeniYon) hareketEt(yeniYon);
+  }
 }
 
 // --- Çizim (oyunun durumunu değiştirmez) ---
@@ -120,6 +172,25 @@ function ciz() {
   if (bitti) bitisYazisiniCiz();
 }
 
+// --- Animasyon döngüsü ---
+
+function animasyonuBaslat() {
+  oncekiZaman = null;
+  animasyonId = requestAnimationFrame(animasyonKaresi);
+}
+
+// Tarayıcı bunu her ekran yenilemesinde çağırır; zaman milisaniyedir
+function animasyonKaresi(zaman) {
+  // İlk karede önceki zaman yoktur, geçen süre 0 sayılır
+  const saniye = oncekiZaman === null ? 0 : (zaman - oncekiZaman) / 1000;
+  oncekiZaman = zaman;
+
+  kaymayiIlerlet(saniye);
+  ciz();
+
+  if (kayma) animasyonId = requestAnimationFrame(animasyonKaresi);
+}
+
 // --- Klavye ve buton ---
 
 document.addEventListener("keydown", (olay) => {
@@ -127,11 +198,11 @@ document.addEventListener("keydown", (olay) => {
   if (!yon) return; // ok tuşu değilse karışma
 
   olay.preventDefault(); // sayfa kaymasın
-  hareketEt(yon);
-  ciz();
+  if (hareketEt(yon)) animasyonuBaslat();
 });
 
 document.getElementById("yeniden").addEventListener("click", () => {
+  cancelAnimationFrame(animasyonId); // süren kayma varsa iptal et
   yenidenBaslat();
   ciz();
 });
