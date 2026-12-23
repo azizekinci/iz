@@ -88,14 +88,15 @@
 </head>
 <body>
   <header>
-    <h1>Seviye 1</h1>
+    <h1 id="seviyeYazisi">Seviye 1</h1>
     <button id="yeniden" type="button" title="Yeniden başlat (R)" aria-label="Yeniden başlat">↻</button>
   </header>
   <main id="alan"><canvas id="oyun"></canvas></main>
   <div id="bitis" role="status">
-    <p class="baslik">Bölüm bitti!</p>
-    <p class="ipucu">Devam etmek için Enter tuşuna basınız</p>
+    <p id="bitisBaslik" class="baslik">Bölüm bitti!</p>
+    <p id="bitisIpucu" class="ipucu">Devam etmek için Enter tuşuna basınız</p>
   </div>
+  <script src="seviyeler.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

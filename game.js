@@ -26,20 +26,7 @@ const BOS = 0;    // boyanmamış yol
 const DUVAR = 1;
 const BOYALI = 2; // boyanmış yol
 
-// Bölümün ilk hali: oyun sırasında hiç değiştirilmez
-const BASLANGIC_HARITASI = [
-  [1, 1, 1, 1, 1, 1, 1, 1],
-  [1, 0, 0, 0, 0, 0, 0, 1],
-  [1, 0, 1, 1, 1, 1, 0, 1],
-  [1, 0, 1, 0, 0, 0, 0, 1],
-  [1, 0, 1, 0, 1, 1, 0, 1],
-  [1, 0, 0, 0, 1, 1, 0, 1],
-  [1, 1, 1, 0, 0, 0, 0, 1],
-  [1, 1, 1, 1, 1, 1, 1, 1],
-];
-
-// Topun piksel değil, kare cinsinden konumu
-const BASLANGIC_KONUMU = { satir: 1, sutun: 1 };
+let seviyeNo = 0; // SEVIYELER (seviyeler.js) dizisindeki sıra, 0'dan başlar
 
 // Oyunun değişen durumu: değerlerini yenidenBaslat() verir
 let harita; // harita[satir][sutun]
@@ -69,13 +56,18 @@ let kare; // bir karenin piksel boyutu, boyutlandir() hesaplar
 // --- Oyun mantığı (çizim yapmaz) ---
 
 function yenidenBaslat() {
-  // Her satırı ayrı kopyala; yoksa başlangıç haritası da boyanırdı
-  harita = BASLANGIC_HARITASI.map((satir) => [...satir]);
-  oyuncu = { ...BASLANGIC_KONUMU };
+  const seviye = SEVIYELER[seviyeNo];
+  // Her satırı ayrı kopyala; yoksa SEVIYELER'deki harita da boyanırdı
+  harita = seviye.harita.map((satir) => [...satir]);
+  oyuncu = { ...seviye.baslangic };
   harita[oyuncu.satir][oyuncu.sutun] = BOYALI;
   bitti = false;
   kayma = null;
   siradakiYon = null;
+}
+
+function sonSeviyeMi() {
+  return seviyeNo === SEVIYELER.length - 1;
 }
 
 function kazandiMi() {
@@ -275,8 +267,21 @@ function ciz() {
   iziCiz();
   topuCiz(); // top haritanın üstünde görünsün diye sonra çizilir
 
-  // Yazı HTML'de; yumuşak geçişi CSS yapıyor
+  bitisEkraniniGuncelle();
+}
+
+// Yazı HTML'de; yumuşak geçişi CSS yapıyor
+function bitisEkraniniGuncelle() {
   document.getElementById("bitis").classList.toggle("gorunur", bitti);
+  if (!bitti) return; // ekran solarken yazı değişmesin
+
+  const son = sonSeviyeMi();
+  document.getElementById("bitisBaslik").textContent = son
+    ? "Tüm bölümler bitti!"
+    : "Bölüm bitti!";
+  document.getElementById("bitisIpucu").textContent = son
+    ? "Başa dönmek için Enter tuşuna basınız"
+    : "Devam etmek için Enter tuşuna basınız";
 }
 
 // --- Animasyon döngüsü ---
@@ -314,6 +319,15 @@ function animasyonKaresi(zaman) {
 
 // --- Klavye, buton ve pencere ---
 
+function seviyeyiAc(no) {
+  animasyonuDurdur();
+  seviyeNo = no;
+  yenidenBaslat();
+  boyutlandir(); // haritanın boyutu ve şekli değişti
+  ciz();
+  document.getElementById("seviyeYazisi").textContent = "Seviye " + (no + 1);
+}
+
 function bolumuYenidenBaslat() {
   animasyonuDurdur(); // süren kayma varsa iptal et
   yenidenBaslat();
@@ -324,10 +338,15 @@ document.addEventListener("keydown", (olay) => {
   // Ctrl+R gibi tarayıcı kısayollarına karışma
   if (olay.ctrlKey || olay.metaKey || olay.altKey) return;
 
-  const devamTusu = olay.key === " " || olay.key === "Enter";
-  if (olay.key.toLowerCase() === "r" || (bitti && devamTusu)) {
+  if (olay.key.toLowerCase() === "r") {
     olay.preventDefault();
     bolumuYenidenBaslat();
+    return;
+  }
+
+  if (bitti && (olay.key === " " || olay.key === "Enter")) {
+    olay.preventDefault();
+    seviyeyiAc(sonSeviyeMi() ? 0 : seviyeNo + 1);
     return;
   }
 
@@ -354,6 +373,4 @@ for (const [ad, renk] of Object.entries(RENKLER)) {
 }
 
 // Oyunu başlat
-yenidenBaslat();
-boyutlandir();
-ciz();
+seviyeyiAc(0);
