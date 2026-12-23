@@ -5,32 +5,97 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Labirent Boyama Oyunu</title>
   <style>
+    /* Renkler (--arkaplan, --yazi ...) game.js içindeki RENKLER'den gelir */
     body {
       margin: 0;
-      min-height: 100vh;
+      height: 100vh;
+      height: 100dvh;
       display: flex;
       flex-direction: column;
-      gap: 16px;
-      justify-content: center;
-      align-items: center;
-      background: #1e1e2e;
+      overflow: hidden;
+      background: var(--arkaplan);
+      color: var(--yazi);
+      font-family: "Segoe UI", system-ui, sans-serif;
     }
 
-    button {
-      padding: 10px 20px;
-      border: none;
-      border-radius: 8px;
-      background: #ff9f43;
-      color: #1e1e2e;
-      font-size: 16px;
-      font-weight: bold;
-      cursor: pointer;
+    header {
+      position: relative;
+      z-index: 2; /* bitiş ekranının üstünde kalsın */
+      flex: none;
+      height: 64px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
     }
+
+    h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+
+    #yeniden {
+      position: absolute;
+      right: 16px;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: var(--buton);
+      color: var(--yazi);
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    #yeniden:hover { background: var(--butonUstunde); }
+    #yeniden:focus-visible { outline: 2px solid var(--boyali); outline-offset: 2px; }
+
+    main {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    #bitis {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      background: var(--perde);
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.5s ease, visibility 0.5s;
+    }
+
+    #bitis.gorunur { opacity: 1; visibility: visible; }
+
+    #bitis p { margin: 0; }
+    #bitis .baslik { font-size: clamp(30px, 8vmin, 48px); font-weight: 700; }
+    #bitis .ipucu { font-size: 15px; color: var(--soluk); }
   </style>
 </head>
 <body>
-  <canvas id="oyun"></canvas>
-  <button id="yeniden" type="button">Yeniden başlat</button>
+  <header>
+    <h1>Seviye 1</h1>
+    <button id="yeniden" type="button" title="Yeniden başlat (R)" aria-label="Yeniden başlat">↻</button>
+  </header>
+  <main id="alan"><canvas id="oyun"></canvas></main>
+  <div id="bitis" role="status">
+    <p class="baslik">Bölüm bitti!</p>
+    <p class="ipucu">Devam etmek için Enter tuşuna basınız</p>
+  </div>
   <script src="game.js"></script>
 </body>
 </html>
