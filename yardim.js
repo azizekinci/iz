@@ -50,8 +50,10 @@ function yardimiAc() {
 function yardimdaIlerle(fark) {
   const yeni = yardimAdimi + fark;
   if (yeni < 0) return;
-  if (yeni === YARDIM_ADIMLARI.length) yardim.close(); // "Oyna"
-  else adimiAc(yeni);
+  if (yeni === YARDIM_ADIMLARI.length) {
+    yardim.close(); // "Oyna"
+    girisiKapat(); // giriş ekranından açıldıysa doğrudan oyuna geç
+  } else adimiAc(yeni);
 }
 
 function adimiAc(no) {

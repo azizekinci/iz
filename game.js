@@ -966,7 +966,7 @@ function ipucuIkonunuYenile() {
 
 // Klavye de parmak da topu buradan yönlendirir; tuş hafızası ikisinde de aynıdır
 function yonVer(yon) {
-  if (gecis || yardimAcikMi()) return; // level geçişinde ve yardımda yön verilmez
+  if (gecis || yardimAcikMi() || girisAcikMi()) return; // bunlar varken yön verilmez
   if (!hareketEt(yon, performance.now())) return;
   ipucuVazgec(); // top yer değiştirdi
   animasyonuBaslat();
@@ -1008,6 +1008,7 @@ function temayiUygula(no) {
     isik: karistir(secilen.boyali, "#ffffff", ISIK_ACIKLIGI),
   };
   cssRenkleri(tema);
+  document.querySelector("meta[name=theme-color]").content = tema.arkaplan; // telefonun üst çubuğu
 }
 
 function seviyeyiAc(no) {
@@ -1060,6 +1061,8 @@ document.addEventListener("keydown", (olay) => {
     return;
   }
 
+  if (girisAcikMi()) return; // Space / Enter'ı odaktaki butona tarayıcı verir
+
   if (olay.key.toLowerCase() === "r") {
     olay.preventDefault();
     if (!olay.repeat) bolumuYenidenBaslat();
@@ -1089,7 +1092,7 @@ let parmak = null;
 
 document.addEventListener("pointerdown", (olay) => {
   if (olay.pointerType === "mouse" || parmak) return; // ikinci parmağı yok say
-  if (olay.target.closest("button, #yardim")) return; // butonlar ve yardım topu oynatmasın
+  if (olay.target.closest("button, #yardim, #giris")) return; // butonlar ve yardım topu oynatmasın
   parmak = { id: olay.pointerId, x: olay.clientX, y: olay.clientY, yon: null };
 });
 
@@ -1153,6 +1156,7 @@ cssRenkleri(RENKLER);
 isciyiKur();
 ipucuKullanilan = kayitOku(IPUCU_KAYIT_ADI);
 seviyeyiAc(kayitliSeviye());
+girisiAc();
 
 // En sonda: açılışta renkler hemen yerinde olsun, yalnızca sonraki tema
 // değişiklikleri yumuşak geçsin
