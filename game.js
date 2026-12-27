@@ -1,5 +1,21 @@
 const HIZ = 25; // topun hızı: 1. levelde saniyede kaç kare (ekrandaki hız her levelde aynı)
 
+// Bölüm bitince gösterilen kutlama mesajları
+const MESAJLAR = [
+  "Harika!",
+  "Süpersin!",
+  "Mükemmel!",
+  "Çok iyi!",
+  "Durdurulamıyorsun!",
+  "Ustalaştın!",
+  "Tertemiz!",
+  "Devam!",
+];
+
+// Level geçişinin süreleri (milisaniye), toplam 1,2 saniye
+const MESAJ_SURESI = 850; // mesajın girmesi, durması ve çıkması
+const HARITA_GELIS_SURESI = 350; // yeni haritanın belirmesi
+
 // Oyundaki bütün renkler. CSS de bunları kullanır: --arkaplan, --yazi ...
 const RENKLER = {
   arkaplan: "#1a1f2b", // duvarlar da bu renkte görünür
@@ -13,10 +29,8 @@ const RENKLER = {
   topGolgesi: "rgba(8, 20, 35, 0.45)",
   iz: "#ffffff",
   yazi: "#eef3f8",
-  soluk: "#a3afc0",
   buton: "#2a3242",
   butonUstunde: "#3a4559",
-  perde: "rgba(26, 31, 43, 0.82)",
 };
 
 const IZ_SURESI = 160; // izin sönme süresi (milisaniye)
@@ -41,6 +55,13 @@ let siradakiYon; // kayarken basılan son yön, yoksa null
 // Animasyon döngüsünün durumu
 let animasyonId = null; // döngü çalışmıyorsa null
 let oncekiZaman = null;
+
+// Level geçişi sürüyorsa { asama, zamanlayicilar, efektler }, yoksa null.
+// asama: "mesaj" (eski level ekranda) veya "harita" (yeni level beliriyor)
+let gecis = null;
+let sonMesaj = null;
+let hazirSeviye = null; // önceden üretilen level: { no, seviye }
+
 let iz = []; // topun son konumları: { satir, sutun, zaman }
 
 // Her yönün satır ve sütunu ne kadar değiştirdiği
@@ -81,6 +102,7 @@ function yenidenBaslat() {
 
 // İlk leveller seviyeler.js'te hazır, sonrasını uretici.js üretir
 function seviyeyiGetir(no) {
+  if (hazirSeviye && hazirSeviye.no === no) return hazirSeviye.seviye;
   return no <= SEVIYELER.length ? SEVIYELER[no - 1] : seviyeUret(no);
 }
 
@@ -301,9 +323,6 @@ function ciz() {
   haritayiCiz();
   iziCiz();
   topuCiz(); // top haritanın üstünde görünsün diye sonra çizilir
-
-  // Yazı HTML'de; yumuşak geçişi CSS yapıyor
-  document.getElementById("bitis").classList.toggle("gorunur", bitti);
 }
 
 // --- Animasyon döngüsü ---
@@ -337,11 +356,97 @@ function animasyonKaresi(zaman) {
   // Top dursa da iz sönene kadar devam et
   const devam = kayma || iz.length > 0;
   animasyonId = devam ? requestAnimationFrame(animasyonKaresi) : null;
+
+  if (bitti && !gecis) gecisiBaslat();
+}
+
+// --- Level geçişi ---
+
+function mesajSec() {
+  // Son gösterileni listeden çıkar ki üst üste gelmesin
+  const adaylar = MESAJLAR.filter((mesaj) => mesaj !== sonMesaj);
+  sonMesaj = adaylar[Math.floor(Math.random() * adaylar.length)];
+  return sonMesaj;
+}
+
+// 1. aşama: mesaj sağdan girer, ortada durur, soldan çıkar
+function gecisiBaslat() {
+  const mesaj = document.getElementById("mesaj");
+  mesaj.textContent = mesajSec();
+
+  gecis = {
+    asama: "mesaj",
+    zamanlayicilar: [
+      // Üretim kısa süre sürebilir; mesaj ortada dururken yap ki takılma olmasın
+      setTimeout(siradakiniHazirla, MESAJ_SURESI * 0.4),
+      setTimeout(yeniSeviyeyiGoster, MESAJ_SURESI),
+    ],
+    efektler: [
+      mesaj.animate(
+        [
+          { transform: "translateX(100%)", easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
+          { transform: "translateX(0)", offset: 0.35 },
+          { transform: "translateX(0)", offset: 0.65, easing: "cubic-bezier(0.7, 0, 0.84, 0)" },
+          { transform: "translateX(-100%)" },
+        ],
+        { duration: MESAJ_SURESI }
+      ),
+      // Eski harita önce soluklaşır (mesaj okunsun), sonra kaybolur
+      canvas.animate(
+        [
+          { opacity: 1 },
+          { opacity: 0.25, offset: 0.3 },
+          { opacity: 0.25, offset: 0.65 },
+          { opacity: 0 },
+        ],
+        { duration: MESAJ_SURESI, fill: "forwards" }
+      ),
+    ],
+  };
+}
+
+function siradakiniHazirla() {
+  const no = seviyeNo + 1;
+  hazirSeviye = { no, seviye: seviyeyiGetir(no) };
+}
+
+// 2. aşama: yeni level yumuşakça belirir
+function yeniSeviyeyiGoster() {
+  seviyeyiAc(seviyeNo + 1); // içinde gecisiBitir() 1. aşamayı temizler
+  gecis = {
+    asama: "harita",
+    zamanlayicilar: [setTimeout(gecisiBitir, HARITA_GELIS_SURESI)],
+    efektler: [
+      canvas.animate(
+        [
+          { opacity: 0, transform: "scale(0.96)" },
+          { opacity: 1, transform: "scale(1)" },
+        ],
+        { duration: HARITA_GELIS_SURESI, easing: "ease-out" }
+      ),
+    ],
+  };
+}
+
+// Süren geçişi temizler. Bekleyen zamanlayıcı kalmadığı için
+// sonradan bir level daha atlanamaz.
+function gecisiBitir() {
+  if (!gecis) return;
+  gecis.zamanlayicilar.forEach(clearTimeout);
+  gecis.efektler.forEach((efekt) => efekt.cancel());
+  gecis = null;
+}
+
+// Space / Enter: içinde bulunulan aşamayı hemen bitirir
+function gecisiHizlandir() {
+  if (gecis.asama === "mesaj") yeniSeviyeyiGoster();
+  else gecisiBitir();
 }
 
 // --- Klavye, buton ve pencere ---
 
 function seviyeyiAc(no) {
+  gecisiBitir();
   animasyonuDurdur();
   seviyeNo = no;
   seviye = seviyeyiGetir(no);
@@ -353,6 +458,7 @@ function seviyeyiAc(no) {
 }
 
 function bolumuYenidenBaslat() {
+  gecisiBitir(); // geçiş sürüyorsa iptal et
   animasyonuDurdur(); // süren kayma varsa iptal et
   yenidenBaslat();
   ciz();
@@ -368,9 +474,9 @@ document.addEventListener("keydown", (olay) => {
     return;
   }
 
-  if (bitti && (olay.key === " " || olay.key === "Enter")) {
+  if (gecis && (olay.key === " " || olay.key === "Enter")) {
     olay.preventDefault();
-    seviyeyiAc(seviyeNo + 1);
+    if (!olay.repeat) gecisiHizlandir();
     return;
   }
 
@@ -379,6 +485,10 @@ document.addEventListener("keydown", (olay) => {
   if (!yon) return; // yön tuşu değilse karışma
 
   olay.preventDefault(); // sayfa kaymasın
+
+  // repeat: tuş basılı tutulduğu için tekrar gelen olay. Yok saymasaydık,
+  // geçişte basılı kalan tuş yeni levelde topu kendiliğinden kaydırırdı.
+  if (gecis || olay.repeat) return;
   if (hareketEt(yon)) animasyonuBaslat();
 });
 

@@ -62,28 +62,21 @@
       align-items: center;
     }
 
-    #bitis {
+    /* Beklerken ekranın solunda gizlidir; hareketini game.js verir */
+    #mesaj {
       position: fixed;
       inset: 0;
-      z-index: 1;
       display: flex;
-      flex-direction: column;
       justify-content: center;
       align-items: center;
-      gap: 8px;
-      background: var(--perde);
-      text-align: center;
+      margin: 0;
+      transform: translateX(-100%);
+      font-size: clamp(28px, 9vw, 72px);
+      font-weight: 800;
+      text-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+      white-space: nowrap;
       pointer-events: none;
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 0.5s ease, visibility 0.5s;
     }
-
-    #bitis.gorunur { opacity: 1; visibility: visible; }
-
-    #bitis p { margin: 0; }
-    #bitis .baslik { font-size: clamp(30px, 8vmin, 48px); font-weight: 700; }
-    #bitis .ipucu { font-size: 15px; color: var(--soluk); }
   </style>
 </head>
 <body>
@@ -92,10 +85,7 @@
     <button id="yeniden" type="button" title="Yeniden başlat (R)" aria-label="Yeniden başlat">↻</button>
   </header>
   <main id="alan"><canvas id="oyun"></canvas></main>
-  <div id="bitis" role="status">
-    <p class="baslik">Bölüm bitti!</p>
-    <p class="ipucu">Devam etmek için Enter tuşuna basınız</p>
-  </div>
+  <p id="mesaj" role="status"></p>
   <script src="seviyeler.js"></script>
   <script src="uretici.js"></script>
   <script src="game.js"></script>
