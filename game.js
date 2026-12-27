@@ -69,6 +69,10 @@ const SARSILMA_MIKTARI = 3; // tahtanın kayması (piksel)
 const SARSILMA_SURESI = 100; // milisaniye
 const TITRESIM_SURESI = 12; // destekleyen telefonlarda (milisaniye)
 
+// Telefon
+const KAYDIRMA_MESAFESI = 24; // parmak kaç piksel ilerleyince yön algılansın
+const DIK_EKRAN_PAYI = 0.4; // dik ekranda haritanın kenarındaki boşluk (kare)
+
 // Haritadaki sayıların anlamları
 const BOS = 0;    // boyanmamış yol
 const DUVAR = 1;
@@ -229,9 +233,13 @@ function kaymayiIlerlet(saniye) {
 // Verilen harita pencereye sığsın diye bir kare kaç piksel olmalı?
 function kareBoyutu(h, yogunluk) {
   const alan = document.getElementById("alan");
+  // Haritanın dış duvarları görünmez, yani her yanda bir karelik boşluk kalır.
+  // Dik ekranda yer dar: boşluğun fazlası ekranın dışına taşsın, kareler büyüsün.
+  const dik = alan.clientHeight > alan.clientWidth;
+  const tasan = dik ? 2 * (1 - DIK_EKRAN_PAYI) : 0;
   const sigan = Math.min(
-    alan.clientWidth / h[0].length,
-    alan.clientHeight / h.length
+    alan.clientWidth / (h[0].length - tasan),
+    alan.clientHeight / (h.length - tasan)
   );
   return Math.max(1, Math.floor(sigan * yogunluk));
 }
@@ -681,7 +689,13 @@ function gecisiHizlandir() {
   else gecisiBitir();
 }
 
-// --- Klavye, buton ve pencere ---
+// --- Klavye, parmak, buton ve pencere ---
+
+// Klavye de parmak da topu buradan yönlendirir; tuş hafızası ikisinde de aynıdır
+function yonVer(yon) {
+  if (gecis) return; // level geçişinde yön verilmez
+  if (hareketEt(yon)) animasyonuBaslat();
+}
 
 // --- Tema ---
 
@@ -766,9 +780,50 @@ document.addEventListener("keydown", (olay) => {
 
   // repeat: tuş basılı tutulduğu için tekrar gelen olay. Yok saymasaydık,
   // geçişte basılı kalan tuş yeni levelde topu kendiliğinden kaydırırdı.
-  if (gecis || olay.repeat) return;
-  if (hareketEt(yon)) animasyonuBaslat();
+  if (!olay.repeat) yonVer(yon);
 });
+
+// Ekrandaki parmak: { id, x, y, yon }. x ve y yönün ölçüldüğü noktadır,
+// yon bu dokunuşta en son verilen yöndür.
+let parmak = null;
+
+document.addEventListener("pointerdown", (olay) => {
+  if (olay.pointerType === "mouse" || parmak) return; // ikinci parmağı yok say
+  if (olay.target.closest("#yeniden")) return; // butona basmak topu oynatmasın
+  parmak = { id: olay.pointerId, x: olay.clientX, y: olay.clientY, yon: null };
+});
+
+function parmakIlerledi(olay) {
+  if (!parmak || olay.pointerId !== parmak.id) return;
+  const dx = olay.clientX - parmak.x;
+  const dy = olay.clientY - parmak.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < KAYDIRMA_MESAFESI) return;
+
+  const yatay = Math.abs(dx) > Math.abs(dy);
+  const yon = yatay ? (dx > 0 ? SAG : SOL) : dy > 0 ? ASAGI : YUKARI;
+
+  // Ölçmeye buradan devam et; parmak kalkmadan dönerse yeni yön de algılanır
+  parmak.x = olay.clientX;
+  parmak.y = olay.clientY;
+  if (yon === parmak.yon) return; // aynı yönde uzun kaydırma tek hamledir
+  parmak.yon = yon;
+  yonVer(yon);
+}
+
+function parmakKalkti(olay) {
+  if (parmak && olay.pointerId === parmak.id) parmak = null;
+}
+
+document.addEventListener("pointermove", parmakIlerledi);
+document.addEventListener("pointerup", (olay) => {
+  parmakIlerledi(olay); // çok hızlı kaydırmada son hareket burada gelebilir
+  parmakKalkti(olay);
+});
+document.addEventListener("pointercancel", parmakKalkti);
+
+// CSS'teki touch-action çoğu telefonda yeter; eski iPhone'larda sayfanın
+// lastik gibi kaymasını bu engeller
+document.addEventListener("touchmove", (olay) => olay.preventDefault(), { passive: false });
 
 document.getElementById("yeniden").addEventListener("click", (olay) => {
   olay.currentTarget.blur(); // sonraki Space/Enter butona tekrar basmasın
