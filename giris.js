@@ -2,7 +2,13 @@
 // açıkken tuşlar ve parmak topu oynatmaz (game.js girisAcikMi'ye bakar).
 
 const LOGO_KARESI = 52; // piksel
-const LOGO_KENARI = 3; // logo 3x3'lük bir halka
+const LOGO_HARITASI = [
+  [1, 1, 1, 1, 1],
+  [1, 0, 0, 0, 1],
+  [1, 0, 1, 0, 1],
+  [1, 0, 0, 0, 1],
+  [1, 1, 1, 1, 1],
+];
 const LOGO_HIZI = 9; // saniyede kare
 const LOGO_ARASI = 140; // iki kayma arası (milisaniye)
 const LOGO_BEKLEME = 350; // ilk kaymadan önce
@@ -11,6 +17,8 @@ const giris = document.getElementById("giris");
 const logo = document.getElementById("logo");
 const silOnayi = document.getElementById("silOnayi");
 const tahta = document.getElementById("tahta");
+let logoBakisi;
+let logoResimleri; // tahtanın hazır çizimleri (tahta.js)
 let logoId = null;
 let girisGecisi = false; // oyunla giriş ekranı arasında geçiliyor
 
@@ -33,6 +41,7 @@ function girisiAc() {
   document.getElementById("oyna").textContent = seviyeNo > 1 ? "Devam et" : "Oyna";
   arkayiKilitle(true);
   oynayaOdaklan();
+  logoyuHazirla();
   const basi = performance.now();
   const kare = (zaman) => {
     logoId = logoyuCiz(Math.max(0, zaman - basi)) ? requestAnimationFrame(kare) : null;
@@ -91,60 +100,41 @@ async function girisiKapat() {
   animasyonuBaslat(); // ipucu oku gösteriliyorduysa sürsün
 }
 
+function logoyuHazirla() {
+  const yogunluk = window.devicePixelRatio || 1;
+  logoBakisi = bakisKur(LOGO_HARITASI, Math.round(LOGO_KARESI * yogunluk), 0.5);
+  logoResimleri = tahtayiHazirla(LOGO_HARITASI, logoBakisi, tema);
+  logo.width = logoBakisi.en;
+  logo.height = logoBakisi.boy;
+  logo.style.width = logo.width / yogunluk + "px";
+  logo.style.height = logo.height / yogunluk + "px";
+}
+
 // Top halkayı bir kez dolaşıp boyar. Hareket sürüyorsa true döndürür.
 function logoyuCiz(t) {
-  const k = LOGO_KARESI;
-  const pay = k / 2; // topun gölgesi sığsın
-  const boy = LOGO_KENARI * k + 2 * pay;
-  const yogunluk = window.devicePixelRatio || 1;
-  if (logo.width !== Math.round(boy * yogunluk)) {
-    logo.width = logo.height = Math.round(boy * yogunluk);
-    logo.style.width = logo.style.height = boy + "px";
-  }
   const c = logo.getContext("2d");
-  c.setTransform(yogunluk, 0, 0, yogunluk, 0, 0);
-  c.clearRect(0, 0, boy, boy);
-  c.translate(pay, pay);
+  const boya = (u1, v1, u2, v2) =>
+    boyaliGoster(c, logoBakisi, logoResimleri.boyali, u1, v1, u2, v2);
+  c.clearRect(0, 0, logo.width, logo.height);
+  c.drawImage(logoResimleri.bos, 0, 0);
 
-  const son = LOGO_KENARI - 1;
-  const kareler = [];
-  for (let s = 0; s <= son; s++) {
-    for (let u = 0; u <= son; u++) {
-      if (s === 0 || u === 0 || s === son || u === son) kareler.push([s, u]);
-    }
-  }
-  c.fillStyle = tema.yolKenari;
-  for (const [s, u] of kareler) c.fillRect(u * k, s * k + 5, k, k);
-  c.fillStyle = tema.yol;
-  for (const [s, u] of kareler) c.fillRect(u * k, s * k, k, k);
-
-  let satir = 0;
-  let sutun = 0;
-  c.fillStyle = tema.boyali;
-  c.fillRect(0, 0, k, k);
+  let satir = 1;
+  let sutun = 1;
+  boya(1, 1, 2, 2);
   let basla = LOGO_BEKLEME;
-  const sure = (son / LOGO_HIZI) * 1000;
+  const mesafe = LOGO_HARITASI.length - 3; // halkanın bir kenarında gidilen
+  const sure = (mesafe / LOGO_HIZI) * 1000;
   for (const [ds, du] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
-    const gidilen = son * Math.min(1, Math.max(0, (t - basla) / sure));
+    const gidilen = mesafe * Math.min(1, Math.max(0, (t - basla) / sure));
     const [s, u] = [satir + ds * gidilen, sutun + du * gidilen];
-    c.fillRect(
-      Math.min(sutun, u) * k,
-      Math.min(satir, s) * k,
-      (Math.abs(u - sutun) + 1) * k,
-      (Math.abs(s - satir) + 1) * k
-    );
+    const [sol, ust] = [Math.min(sutun, u), Math.min(satir, s)];
+    boya(sol, ust, sol + Math.abs(u - sutun) + 1, ust + Math.abs(s - satir) + 1);
     satir = s;
     sutun = u;
-    if (gidilen < son) break;
+    if (gidilen < mesafe) break;
     basla += sure + LOGO_ARASI;
   }
-
-  c.fillStyle = RENKLER.cizgi;
-  for (const [s, u] of kareler) {
-    if (u > 0) c.fillRect(u * k, s * k, 1, k);
-    if (s > 0) c.fillRect(u * k, s * k, k, 1);
-  }
-  c.drawImage(topResmi, (sutun - 0.5) * k, (satir - 0.5) * k, 2 * k, 2 * k);
+  topuKoy(c, logoBakisi, satir, sutun);
   return t < LOGO_BEKLEME + 4 * (sure + LOGO_ARASI);
 }
 

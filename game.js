@@ -58,13 +58,12 @@ const ISIK_ACIKLIGI = 0.7; // iz, dalga ve tozların rengi
 // Bütün temalarda aynı kalan renkler
 const RENKLER = {
   cizgi: "rgba(0, 0, 0, 0.32)", // kareleri ayıran çizgi
-  golge: "rgba(0, 0, 0, 0.5)", // tahtanın altındaki gölge
+  duvarGolgesi: "rgba(0, 0, 0, 0.3)", // duvarların yola düşen gölgesi
   topIsik: "#e4e1da",
   topOrta: "#b9b5ac",
   topKoyu: "#6d6962",
   topKenar: "#3b3935", // ışığın hiç gelmediği sağ alt
   topParlama: "rgba(255, 255, 255, 0.85)",
-  topGolgesi: "rgba(0, 0, 0, 0.5)",
 };
 
 const SAYAC_ALANI = 44; // haritanın altında sayaca ayrılan yer (piksel)
@@ -169,11 +168,15 @@ const canvas = document.getElementById("oyun");
 const ctx = canvas.getContext("2d");
 // Hazır resimler: level açılınca bir kez çizilir (resimleriHazirla), kayarken
 // yalnızca kopyalanır
-const zemin = document.createElement("canvas"); // boyanmamış harita
-const boyaliZemin = document.createElement("canvas"); // aynı haritanın boyalı hali
-const topResmi = document.createElement("canvas"); // top ve gölgesi, 2x2 kare
+const durgun = document.createElement("canvas"); // tahtanın topsuz son hali
+const topResmi = document.createElement("canvas"); // 2x2 kare, top ortada
+const topGolgesi = document.createElement("canvas"); // 2x2 kare, topun yere değdiği yer ortada
 const izResmi = document.createElement("canvas"); // solda sönmüş, sağda taze iz
-let kare; // bir karenin piksel boyutu, boyutlandir() hesaplar
+let kare; // en alttaki karelerin piksel boyutu, boyutlandir() hesaplar
+let bakis; // haritadaki yerleri ekrana çevirir (tahta.js)
+let resimler; // { bos, boyali }: tahtanın hazır çizimleri (tahta.js)
+let durgunHarita = null; // durgun hangi harita için çizildi
+let durgunBoyali; // durgun'a işlenmiş boyalı kareler
 let tema; // açık levelin renkleri, TEMALAR'dan biri
 
 // --- Oyun mantığı (çizim yapmaz) ---
@@ -340,14 +343,15 @@ function hafizadakiYoneKay(zaman) {
 // Verilen harita pencereye sığsın diye bir kare kaç piksel olmalı?
 function kareBoyutu(h, yogunluk) {
   const alan = document.getElementById("alan");
-  // Haritanın dış duvarları görünmez, yani her yanda bir karelik boşluk kalır.
-  // Dik ekranda yer dar: boşluğun fazlası ekranın dışına taşsın, kareler büyüsün.
+  // Yolun çevresinde boşluk kalsın; dik ekranda yer dar, orada daha az
   const dik = alan.clientHeight > alan.clientWidth;
-  const tasan = dik ? 2 * (1 - DIK_EKRAN_PAYI) : 0;
+  const pay = 2 * (dik ? DIK_EKRAN_PAYI : 1);
+  const en = h[0].length - 2; // dış duvarlar görünmez
+  const boy = (h.length - 2) * TAHTA_BASIKLIGI;
   const sigan = Math.min(
-    alan.clientWidth / (h[0].length - tasan),
-    alan.clientHeight / (h.length - tasan),
-    (alan.clientHeight - 2 * SAYAC_ALANI) / (h.length - 2) // altta sayaca yer kalsın
+    alan.clientWidth / (en + pay),
+    alan.clientHeight / (boy + pay),
+    (alan.clientHeight - 2 * SAYAC_ALANI) / boy // altta sayaca yer kalsın
   );
   return Math.max(1, Math.floor(sigan * yogunluk));
 }
@@ -359,96 +363,51 @@ function boyutlandir() {
   const yogunluk = window.devicePixelRatio || 1;
   kare = kareBoyutu(harita, yogunluk);
 
-  canvas.width = harita[0].length * kare;
-  canvas.height = harita.length * kare;
+  bakis = bakisKur(harita, kare, 1);
+
+  canvas.width = durgun.width = bakis.en;
+  canvas.height = durgun.height = bakis.boy;
   canvas.style.width = canvas.width / yogunluk + "px";
   canvas.style.height = canvas.height / yogunluk + "px";
 
   // Sayaç, haritanın görünen alt kenarının hemen altında dursun
-  const altKenar = (canvas.height - kare) / yogunluk;
+  const altKenar = bakis.kenarY(harita.length - 1) / yogunluk;
   document.getElementById("sayac").style.top = altKenar + "px";
 
   resimleriHazirla();
 }
 
-// Verilen koşula uyan bütün kareleri tek bir şekilde toplar
-function karelerinYolu(uygunMu) {
-  const yol = new Path2D();
-  harita.forEach((satirDizisi, satir) => {
-    satirDizisi.forEach((deger, sutun) => {
-      if (uygunMu(deger)) yol.rect(sutun * kare, satir * kare, kare, kare);
-    });
-  });
-  return yol;
-}
-
-// Yan yana iki yol karesinin arasına ince bir çizgi koyar
-function cizgilerinYolu() {
-  const kalinlik = Math.max(1, Math.round(kare * 0.025));
-  const kayma = Math.floor(kalinlik / 2); // çizgi iki karenin tam arasında dursun
-  const yolMu = (satir, sutun) => harita[satir][sutun] !== DUVAR;
-
-  const cizgiler = new Path2D();
-  for (let satir = 1; satir < harita.length; satir++) {
-    for (let sutun = 1; sutun < harita[0].length; sutun++) {
-      if (!yolMu(satir, sutun)) continue;
-      const x = sutun * kare;
-      const y = satir * kare;
-      if (yolMu(satir, sutun - 1)) cizgiler.rect(x - kayma, y, kalinlik, kare);
-      if (yolMu(satir - 1, sutun)) cizgiler.rect(x, y - kayma, kare, kalinlik);
-    }
-  }
-  return cizgiler;
-}
-
 function resimleriHazirla() {
-  const yol = karelerinYolu((deger) => deger !== DUVAR);
-  const cizgiler = cizgilerinYolu();
-  zeminiHazirla(yol, cizgiler);
-
-  boyaliZemin.width = canvas.width;
-  boyaliZemin.height = canvas.height;
-  const b = boyaliZemin.getContext("2d");
-  b.fillStyle = tema.boyali;
-  b.fill(yol);
-  b.fillStyle = RENKLER.cizgi;
-  b.fill(cizgiler);
-
+  resimler = tahtayiHazirla(harita, bakis, tema);
+  durgunHarita = null; // durgun baştan çizilsin
   topuHazirla();
   iziHazirla();
 }
 
-function zeminiHazirla(yol, cizgiler) {
-  zemin.width = canvas.width;
-  zemin.height = canvas.height;
-  const z = zemin.getContext("2d");
-
-  z.save();
-  z.translate(0, Math.round(kare * 0.09));
-  z.shadowColor = RENKLER.golge;
-  z.shadowBlur = kare * 0.3;
-  z.shadowOffsetY = kare * 0.12;
-  z.fillStyle = tema.yolKenari;
-  z.fill(yol);
-  z.restore();
-
-  z.fillStyle = tema.yol;
-  z.fill(yol);
-  z.fillStyle = RENKLER.cizgi;
-  z.fill(cizgiler);
+// Boyanan kareler durgun'a bir kez işlenir; her ekran karesinde bütün harita
+// yeniden çizilmez, yalnızca bu resim kopyalanır
+function durgunuYenile() {
+  const d = durgun.getContext("2d");
+  if (durgunHarita !== harita) {
+    durgunHarita = harita;
+    durgunBoyali = new Set();
+    d.clearRect(0, 0, durgun.width, durgun.height);
+    d.drawImage(resimler.bos, 0, 0);
+  }
+  harita.forEach((dizi, satir) =>
+    dizi.forEach((deger, sutun) => {
+      const no = satir * dizi.length + sutun;
+      if (deger !== BOYALI || durgunBoyali.has(no)) return;
+      durgunBoyali.add(no);
+      boyaliGoster(d, bakis, resimler.boyali, sutun, satir, sutun + 1, satir + 1);
+    })
+  );
 }
 
 function haritayiCiz() {
+  durgunuYenile();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(zemin, 0, 0);
-  for (let satir = 1; satir < harita.length - 1; satir++) {
-    for (let sutun = 1; sutun < harita[0].length - 1; sutun++) {
-      if (harita[satir][sutun] !== BOYALI) continue;
-      const x = sutun * kare;
-      const y = satir * kare;
-      ctx.drawImage(boyaliZemin, x, y, kare, kare, x, y, kare, kare);
-    }
-  }
+  ctx.drawImage(durgun, 0, 0);
 }
 
 // Boya topla birlikte aksın: girilen karenin yalnızca topun önüne kadar olan
@@ -456,17 +415,17 @@ function haritayiCiz() {
 function boyaUcunuCiz() {
   if (!kayma) return;
   const { yon, baslangic, boyanan, gidilen } = kayma;
-  const dolu = (gidilen - boyanan) * kare;
+  const dolu = gidilen - boyanan;
   if (dolu <= 0) return;
   const satir = baslangic.satir + yon.satir * (boyanan + 1);
   const sutun = baslangic.sutun + yon.sutun * (boyanan + 1);
   if (harita[satir][sutun] === BOYALI) return;
-  const en = yon.sutun ? dolu : kare;
-  const boy = yon.satir ? dolu : kare;
   // Sola ve yukarı giderken karenin sağından ve altından dolmaya başlar
-  const x = sutun * kare + (yon.sutun < 0 ? kare - dolu : 0);
-  const y = satir * kare + (yon.satir < 0 ? kare - dolu : 0);
-  ctx.drawImage(boyaliZemin, x, y, en, boy, x, y, en, boy);
+  const u1 = yon.sutun < 0 ? sutun + 1 - dolu : sutun;
+  const u2 = yon.sutun > 0 ? sutun + dolu : sutun + 1;
+  const v1 = yon.satir < 0 ? satir + 1 - dolu : satir;
+  const v2 = yon.satir > 0 ? satir + dolu : satir + 1;
+  boyaliGoster(ctx, bakis, resimler.boyali, u1, v1, u2, v2);
 }
 
 // Bir andan bu yana ne kadar sönmüş? 1: yeni, 0: tamamen söndü
@@ -502,18 +461,21 @@ function iziCiz() {
     // Şeridin tamamen sönmüş kısmını atla
     const sure = sonZaman - basZaman;
     const atla = sure > 0 ? Math.max(0, (sonmeAni - basZaman) / sure) : 0;
-    const x = (basSutun + (sonSutun - basSutun) * atla + 0.5) * kare;
-    const y = (basSatir + (sonSatir - basSatir) * atla + 0.5) * kare;
-    const dx = (sonSutun + 0.5) * kare - x;
-    const dy = (sonSatir + 0.5) * kare - y;
-    const uzunluk = Math.abs(dx) + Math.abs(dy); // şerit hep yatay ya da dikey
+    const basV = basSatir + (sonSatir - basSatir) * atla + 0.5;
+    const x = bakis.x(basSutun + (sonSutun - basSutun) * atla + 0.5, basV);
+    const y = bakis.y(basV);
+    const dx = bakis.x(sonSutun + 0.5, sonSatir + 0.5) - x;
+    const dy = bakis.y(sonSatir + 0.5) - y;
+    const uzunluk = Math.hypot(dx, dy);
     if (uzunluk < 1) continue;
+    const olcek = bakis.olcek(sonSatir + 0.5);
 
     const { width, height } = izResmi;
     const sol = tazelik(Math.max(basZaman, sonmeAni), IZ_SURESI) * width;
     const sag = tazelik(sonZaman, IZ_SURESI) * width;
     ctx.setTransform(dx / uzunluk, dy / uzunluk, -dy / uzunluk, dx / uzunluk, x, y);
-    ctx.drawImage(izResmi, sol, 0, sag - sol, height, 0, -height / 2, uzunluk, height);
+    const en = height * olcek;
+    ctx.drawImage(izResmi, sol, 0, sag - sol, height, 0, -en / 2, uzunluk, en);
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
@@ -526,7 +488,9 @@ function dalgayiCiz() {
     const oran = (kareZamani - zaman) / DALGA_AYDINLANMA_SURESI;
     if (oran <= 0 || oran >= 1) continue;
     ctx.globalAlpha = DALGA_GUCU * Math.sin(Math.PI * oran); // yumuşak artıp azalır
-    ctx.fillRect(sutun * kare, satir * kare, kare, kare);
+    const parca = new Path2D();
+    zeminDortgeni(parca, bakis, sutun, satir, sutun + 1, satir + 1);
+    ctx.fill(parca);
   }
   ctx.globalAlpha = 1;
 }
@@ -537,40 +501,23 @@ function tozlariCiz() {
     const guc = tazelik(toz.zaman, TOZ_OMRU);
     if (guc === 0) continue;
     const saniye = (kareZamani - toz.zaman) / 1000;
-    const boy = toz.boy * kare;
+    const u = toz.sutun + toz.sutunHizi * saniye;
+    const v = toz.satir + toz.satirHizi * saniye;
+    const boy = toz.boy * kare * bakis.olcek(v);
     ctx.globalAlpha = TOZ_GUCU * guc;
-    ctx.fillRect(
-      (toz.sutun + toz.sutunHizi * saniye) * kare - boy / 2,
-      (toz.satir + toz.satirHizi * saniye) * kare - boy / 2,
-      boy,
-      boy
-    );
+    ctx.fillRect(bakis.x(u, v) - boy / 2, bakis.y(v) - boy / 2, boy, boy);
   }
   ctx.globalAlpha = 1;
 }
 
-// Top ve gölgesi topResmi'nin ortasına çizilir
 function topuHazirla() {
-  topResmi.width = 2 * kare;
-  topResmi.height = 2 * kare;
+  for (const resim of [topResmi, topGolgesi]) resim.width = resim.height = 2 * kare;
+  const r = kare * TOP_YARICAPI;
+  topGolgesiniHazirla(topGolgesi.getContext("2d"), r);
+
   const z = topResmi.getContext("2d");
   const x = kare;
   const y = kare;
-  const r = kare * TOP_YARICAPI;
-  const daire = (dx, dy, yaricap) => {
-    z.beginPath();
-    z.arc(dx, dy, yaricap, 0, Math.PI * 2);
-    z.fill();
-  };
-
-  // Zemine düşen gölge: ışık sol üstten geldiği için sağ altta
-  const gx = x + r * 0.28;
-  const gy = y + r * 0.34;
-  const golge = z.createRadialGradient(gx, gy, r * 0.55, gx, gy, r * 1.15);
-  golge.addColorStop(0, RENKLER.topGolgesi);
-  golge.addColorStop(1, "rgba(0, 0, 0, 0)");
-  z.fillStyle = golge;
-  daire(gx, gy, r * 1.15);
 
   // Küre: ışığın vurduğu noktadan uzaklaştıkça koyulaşır
   const ix = x - r * 0.38;
@@ -581,7 +528,9 @@ function topuHazirla() {
   govde.addColorStop(0.78, RENKLER.topKoyu);
   govde.addColorStop(1, RENKLER.topKenar);
   z.fillStyle = govde;
-  daire(x, y, r);
+  z.beginPath();
+  z.arc(x, y, r, 0, Math.PI * 2);
+  z.fill();
 
   // Küçük, net parlama: hafif eğik bir elips
   z.beginPath();
@@ -590,13 +539,38 @@ function topuHazirla() {
   z.fill();
 }
 
-// Konum piksele yuvarlanmaz; yuvarlansaydı top titreyerek ilerlerdi
+// Yerde yatan gölge. Işık sol üstten geldiği için sağ alta uzar; topun yere
+// değdiği yerde en koyudur, böylece top havada durmaz.
+function topGolgesiniHazirla(z, r) {
+  const leke = (x, y, enR, boyR, guc) => {
+    z.setTransform(enR, 0, 0, boyR, kare + x, kare + y);
+    const g = z.createRadialGradient(0, 0, 0.45, 0, 0, 1);
+    g.addColorStop(0, `rgba(0, 0, 0, ${guc})`);
+    g.addColorStop(1, "rgba(0, 0, 0, 0)");
+    z.fillStyle = g;
+    z.fillRect(-1, -1, 2, 2);
+  };
+  leke(r * 0.24, r * 0.16, r * 1.12, r * 0.98, 0.42); // düşen gölge
+  leke(r * 0.04, r * 0.06, r * 0.98, r * 0.86, 0.4); // değme yeri
+}
+
+// Topu (satir, sutun) karesinin ortasına koyar. en ve boy ezilme oranı,
+// kayikX ve kayikY ezilirken duvara yaslanma payıdır (kare).
+// Konum piksele yuvarlanmaz; yuvarlansaydı top titreyerek ilerlerdi.
+function topuKoy(c, b, satir, sutun, en = 1, boy = 1, kayikX = 0, kayikY = 0) {
+  const v = satir + 0.5;
+  const k = b.kare * b.olcek(v);
+  const x = b.x(sutun + 0.5, v) + kayikX * k;
+  const y = b.y(v) + kayikY * k;
+  const koy = (resim, my) => c.drawImage(resim, x - k * en, my - k * boy, 2 * k * en, 2 * k * boy);
+  koy(topGolgesi, y);
+  koy(topResmi, y - TOP_YUKSEKLIGI * k);
+}
+
 function topuCiz() {
-  const x = (oyuncu.sutun + 0.5) * kare;
-  const y = (oyuncu.satir + 0.5) * kare;
   const oran = carpma && !kayma ? (kareZamani - carpma.zaman) / EZILME_SURESI : 1;
   if (oran < 0 || oran >= 1) {
-    ctx.drawImage(topResmi, x - kare, y - kare);
+    topuKoy(ctx, bakis, oyuncu.satir, oyuncu.sutun);
     return;
   }
 
@@ -605,12 +579,17 @@ function topuCiz() {
   const { yon } = carpma;
   const boyuna = 1 - ezilme;
   const enine = 1 + ezilme * 0.5;
-  const kayik = Math.max(0, ezilme) * TOP_YARICAPI * kare; // duvara dayalı kalsın
-  const enX = yon.sutun ? boyuna : enine;
-  const enY = yon.satir ? boyuna : enine;
-  ctx.setTransform(enX, 0, 0, enY, x + yon.sutun * kayik, y + yon.satir * kayik);
-  ctx.drawImage(topResmi, -kare, -kare);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const kayik = Math.max(0, ezilme) * TOP_YARICAPI; // duvara dayalı kalsın
+  topuKoy(
+    ctx,
+    bakis,
+    oyuncu.satir,
+    oyuncu.sutun,
+    yon.sutun ? boyuna : enine,
+    yon.satir ? boyuna : enine,
+    yon.sutun * kayik,
+    yon.satir * kayik
+  );
 }
 
 function ciz() {
@@ -638,13 +617,15 @@ function ipucuCiz() {
   }
   const bas = TOP_YARICAPI + 0.12; // topun hemen önü (kare)
   const son = Math.min(mesafe + 0.3, IPUCU_UZUNLUGU);
-  const en = 0.2 * kare; // ucun yarı genişliği
-  const boy = 0.17 * kare;
+  const en = 0.2; // ucun yarı genişliği
+  const boy = 0.17;
 
-  // Sağa bakan uçlar çizilir, sonra ipucunun yönüne döndürülür
+  // Topun ortasından ipucu yönünde ileri, ona dik yana (kare) -> ekran
+  const nokta = (ileri, yana) => {
+    const v = oyuncu.satir + 0.5 + satir * ileri + sutun * yana;
+    return [bakis.x(oyuncu.sutun + 0.5 + sutun * ileri - satir * yana, v), bakis.y(v)];
+  };
   ctx.save();
-  ctx.translate((oyuncu.sutun + 0.5) * kare, (oyuncu.satir + 0.5) * kare);
-  ctx.transform(sutun, satir, -satir, sutun, 0, 0);
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = Math.max(1.5, 0.06 * kare);
   ctx.lineCap = "round";
@@ -656,11 +637,10 @@ function ipucuCiz() {
     const belirme = Math.min(1, (yer - bas) / 0.35);
     const sonme = Math.min(1, (son - yer) / 0.6);
     ctx.globalAlpha = 0.95 * belirme * sonme;
-    const x = yer * kare;
     ctx.beginPath();
-    ctx.moveTo(x - boy, -en);
-    ctx.lineTo(x, 0);
-    ctx.lineTo(x - boy, en);
+    ctx.moveTo(...nokta(yer - boy, -en));
+    ctx.lineTo(...nokta(yer, 0));
+    ctx.lineTo(...nokta(yer - boy, en));
     ctx.stroke();
   }
   ctx.restore();
@@ -1049,7 +1029,9 @@ function temayiUygula(no) {
   const secilen = TEMALAR[(no - 1) % TEMALAR.length];
   tema = {
     ...secilen,
-    yolKenari: karistir(secilen.yol, secilen.arkaplan, 0.55),
+    duvarOnu: karistir(secilen.arkaplan, "#000000", 0.45), // oyuncuya bakan yüz
+    duvarYani: karistir(secilen.arkaplan, "#000000", 0.62),
+    duvarKenari: karistir(secilen.arkaplan, secilen.yol, 0.55),
     yazi: karistir(secilen.boyali, "#ffffff", YAZI_ACIKLIGI),
     isik: karistir(secilen.boyali, "#ffffff", ISIK_ACIKLIGI),
   };

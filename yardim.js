@@ -1,6 +1,6 @@
 // "Nasıl oynanır" kutusu. Örnek kendi canvas'ında, kendi döngüsüyle oynar;
-// oyundan yalnızca renkleri (tema, RENKLER) ve topun resmini okur, hiçbir
-// değişkenini değiştirmez.
+// oyundan yalnızca renkleri (tema) ve topun çizimini (topuKoy) kullanır, hiçbir
+// değişkenini değiştirmez. Tahtanın görünüşü tahta.js'ten gelir.
 
 const ORNEK = {
   baslangic: { satir: 1, sutun: 1 },
@@ -35,6 +35,8 @@ const ornekCtx = ornek.getContext("2d");
 let yardimAdimi = 0;
 let ornekPlani; // adımın kaymaları ve toplam süresi (ornegiPlanla)
 let ornekBasi; // adımın gösterilmeye başladığı an
+let ornekBakisi;
+let ornekResimleri; // tahtanın hazır çizimleri; kutu her açıldığında yenilenir
 let ornekId = null; // döngü çalışmıyorsa null
 
 function yardimAcikMi() {
@@ -44,6 +46,7 @@ function yardimAcikMi() {
 function yardimiAc() {
   if (yardim.open) return;
   yardim.showModal(); // arkadaki butonları kilitler, Esc ile kapanır
+  ornegiHazirla();
   adimiAc(0);
 }
 
@@ -95,6 +98,17 @@ function ornegiPlanla(hamleler) {
   ornekPlani = { kaymalar, bitis: zaman, toplam: zaman + ORNEK_SONU };
 }
 
+// Tema levelden levele değiştiği için kutu açılırken çizilir
+function ornegiHazirla() {
+  const yogunluk = window.devicePixelRatio || 1;
+  ornekBakisi = bakisKur(ORNEK.harita, Math.round(ORNEK_KARESI * yogunluk), 0.5);
+  ornekResimleri = tahtayiHazirla(ORNEK.harita, ornekBakisi, tema);
+  ornek.width = ornekBakisi.en;
+  ornek.height = ornekBakisi.boy;
+  ornek.style.width = ornek.width / yogunluk + "px";
+  ornek.style.height = ornek.height / yogunluk + "px";
+}
+
 function ornekKaresi(zaman) {
   ornegiCiz(Math.max(0, zaman - ornekBasi) % ornekPlani.toplam);
   ornekId = requestAnimationFrame(ornekKaresi);
@@ -103,37 +117,16 @@ function ornekKaresi(zaman) {
 // t: örneğin başından beri geçen süre (milisaniye)
 function ornegiCiz(t) {
   const adim = YARDIM_ADIMLARI[yardimAdimi];
-  const k = ORNEK_KARESI;
-  const m = ORNEK.harita.length;
-  const n = ORNEK.harita[0].length;
-  const yogunluk = window.devicePixelRatio || 1;
-  // Dış duvarlar görünmez; kenarlarda yarımşar karelik boşluk yeter
-  const en = Math.round((n - 1) * k * yogunluk);
-  const boy = Math.round((m - 1) * k * yogunluk);
-  if (ornek.width !== en || ornek.height !== boy) {
-    ornek.width = en;
-    ornek.height = boy;
-    ornek.style.width = (n - 1) * k + "px";
-    ornek.style.height = (m - 1) * k + "px";
-  }
   const c = ornekCtx;
-  c.setTransform(yogunluk, 0, 0, yogunluk, 0, 0);
-  c.clearRect(0, 0, (n - 1) * k, (m - 1) * k);
-  c.translate(-k / 2, -k / 2);
-
-  // Yol
-  const yollar = [];
-  ORNEK.harita.forEach((dizi, s) => dizi.forEach((d, u) => d !== 1 && yollar.push([s, u])));
-  c.fillStyle = tema.yolKenari;
-  for (const [s, u] of yollar) c.fillRect(u * k, s * k + 4, k, k);
-  c.fillStyle = tema.yol;
-  for (const [s, u] of yollar) c.fillRect(u * k, s * k, k, k);
+  const b = ornekBakisi;
+  const boya = (u1, v1, u2, v2) => boyaliGoster(c, b, ornekResimleri.boyali, u1, v1, u2, v2);
+  c.clearRect(0, 0, ornek.width, ornek.height);
+  c.drawImage(ornekResimleri.bos, 0, 0);
 
   // Boya ve topun yeri: başlamış her kaymanın geçilen kısmı boyalıdır
   let { satir, sutun } = ORNEK.baslangic;
   let hamle = 0;
-  c.fillStyle = tema.boyali;
-  c.fillRect(sutun * k, satir * k, k, k);
+  boya(sutun, satir, sutun + 1, satir + 1);
   for (const y of ornekPlani.kaymalar) {
     if (t < y.baslama) break;
     hamle++;
@@ -142,7 +135,7 @@ function ornegiCiz(t) {
     sutun = y.sutun + y.dt * gidilen;
     const sol = Math.min(y.sutun, sutun);
     const ust = Math.min(y.satir, satir);
-    c.fillRect(sol * k, ust * k, (Math.abs(sutun - y.sutun) + 1) * k, (Math.abs(satir - y.satir) + 1) * k);
+    boya(sol, ust, sol + Math.abs(sutun - y.sutun) + 1, ust + Math.abs(satir - y.satir) + 1);
   }
 
   // Bitince tahta bir kez parlar
@@ -150,19 +143,16 @@ function ornegiCiz(t) {
   if (adim.parlasin && parlama > 0 && parlama < 1) {
     c.globalAlpha = 0.5 * Math.sin(Math.PI * parlama);
     c.fillStyle = tema.isik;
-    for (const [s, u] of yollar) c.fillRect(u * k, s * k, k, k);
+    const yol = new Path2D();
+    ORNEK.harita.forEach((dizi, s) =>
+      dizi.forEach((d, u) => d !== 1 && zeminDortgeni(yol, b, u, s, u + 1, s + 1))
+    );
+    c.fill(yol);
     c.globalAlpha = 1;
   }
 
-  // Kareleri ayıran çizgiler
-  c.fillStyle = RENKLER.cizgi;
-  for (const [s, u] of yollar) {
-    if (ORNEK.harita[s][u - 1] !== 1) c.fillRect(u * k, s * k, 1, k);
-    if (ORNEK.harita[s - 1][u] !== 1) c.fillRect(u * k, s * k, k, 1);
-  }
-
-  c.drawImage(topResmi, (sutun - 0.5) * k, (satir - 0.5) * k, 2 * k, 2 * k);
-  if (adim.parmak) parmagiCiz(c, t, k, m, n);
+  topuKoy(c, b, satir, sutun);
+  if (adim.parmak) parmagiCiz(c, b, t);
 
   if (adim.sayac) {
     const yazi = document.getElementById("ornekHamle");
@@ -172,14 +162,17 @@ function ornegiCiz(t) {
 }
 
 // Tahtanın ortasındaki boşlukta, ilk hamleden hemen önce sağa kayan parmak izi
-function parmagiCiz(c, t, k, m, n) {
+function parmagiCiz(c, b, t) {
   const oran = (t - 100) / ORNEK_ARASI;
   if (oran <= 0 || oran >= 1) return;
   c.globalAlpha = Math.sin(Math.PI * oran);
   c.strokeStyle = tema.isik;
-  c.lineWidth = 1.5;
+  c.lineWidth = b.kare * 0.04;
   c.beginPath();
-  c.arc((n / 2 - 0.55 + 1.1 * oran) * k, (m / 2) * k, k * 0.2, 0, Math.PI * 2);
+  // Bloğun üstünde: ön yüzü kadar yukarıda
+  const v = ORNEK.harita.length / 2;
+  const y = b.y(v) - (DUVAR_YUZU / 2) * b.kare;
+  c.arc(b.x(b.orta - 0.55 + 1.1 * oran, v), y, b.kare * 0.2, 0, Math.PI * 2);
   c.stroke();
   c.globalAlpha = 1;
 }

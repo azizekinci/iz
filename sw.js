@@ -18,6 +18,7 @@ const DOSYALAR = [
   "uretici.js",
   "hedefler.js",
   "cozucu.js",
+  "tahta.js",
   "yardim.js",
   "giris.js",
   "game.js",
