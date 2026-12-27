@@ -40,12 +40,22 @@ let animasyonId = null; // döngü çalışmıyorsa null
 let oncekiZaman = null;
 let iz = []; // topun son konumları: { satir, sutun, zaman }
 
-// Her ok tuşunun satır ve sütunu ne kadar değiştirdiği
+// Her yönün satır ve sütunu ne kadar değiştirdiği
+const YUKARI = { satir: -1, sutun: 0 };
+const ASAGI = { satir: 1, sutun: 0 };
+const SOL = { satir: 0, sutun: -1 };
+const SAG = { satir: 0, sutun: 1 };
+
+// Hangi tuş hangi yöne götürür? (olay.code değerleri)
 const YONLER = {
-  ArrowUp: { satir: -1, sutun: 0 },
-  ArrowDown: { satir: 1, sutun: 0 },
-  ArrowLeft: { satir: 0, sutun: -1 },
-  ArrowRight: { satir: 0, sutun: 1 },
+  ArrowUp: YUKARI,
+  ArrowDown: ASAGI,
+  ArrowLeft: SOL,
+  ArrowRight: SAG,
+  KeyW: YUKARI,
+  KeyS: ASAGI,
+  KeyA: SOL,
+  KeyD: SAG,
 };
 
 const canvas = document.getElementById("oyun");
@@ -357,8 +367,9 @@ document.addEventListener("keydown", (olay) => {
     return;
   }
 
-  const yon = YONLER[olay.key];
-  if (!yon) return; // ok tuşu değilse karışma
+  // code tuşun klavyedeki yeridir; Caps Lock'tan etkilenmez
+  const yon = YONLER[olay.code];
+  if (!yon) return; // yön tuşu değilse karışma
 
   olay.preventDefault(); // sayfa kaymasın
   if (hareketEt(yon)) animasyonuBaslat();
