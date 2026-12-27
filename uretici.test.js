@@ -134,6 +134,7 @@ const boyutlar = new Set(); // görülen boyutlar, "9x13" gibi
 let kareOlmayan = 0;
 let hataSayisi = 0;
 let toplamCikmaz = 0;
+const uretilenler = []; // zorluk tablosu için: { no, zorluk, hedef, nefes }
 
 for (let no = ILK; no <= SON; no++) {
   const t0 = performance.now();
@@ -147,6 +148,13 @@ for (let no = ILK; no <= SON; no++) {
   // Küçük boyutlarda uygun harita az olduğu için nadiren tekrar çıkabilir; hata sayılmaz
   if (gorulen.has(metin)) console.log(`NOT    Seviye ${no}: ${gorulen.get(metin)}. level ile aynı harita`);
   gorulen.set(metin, no);
+
+  if (no > seviyeler.length) {
+    const { zorluk, hedef, nefes } = seviye;
+    const onceki = uretilenler[uretilenler.length - 1];
+    if (nefes && onceki && onceki.nefes) sorunlar.push("iki nefes leveli art arda");
+    uretilenler.push({ no, zorluk, hedef, nefes });
+  }
 
   if (sorunlar.length > 0) {
     hataSayisi++;
@@ -174,6 +182,30 @@ console.table(
     "testin hamlesi (ort.)": Math.round(ortalama(l.map((x) => x.hamle))),
   }))
 );
+
+// Zorluk tablosu: her 10 level bir satır
+const satirlar = [];
+for (let bas = Math.floor((ILK - 1) / 10) * 10 + 1; bas <= SON; bas += 10) {
+  const l = uretilenler.filter((x) => x.no >= bas && x.no < bas + 10);
+  if (l.length === 0) continue;
+  const normal = l.filter((x) => !x.nefes);
+  const nefes = l.filter((x) => x.nefes);
+  const yuvarla = (dizi) => (dizi.length ? Number(ortalama(dizi).toFixed(1)) : "-");
+  satirlar.push({
+    leveller: `${l[0].no}-${l[l.length - 1].no}`,
+    "ort. zorluk": yuvarla(l.map((x) => x.zorluk)),
+    "normal level": yuvarla(normal.map((x) => x.zorluk)),
+    "normal hedef": yuvarla(normal.map((x) => x.hedef)),
+    "nefes leveli": yuvarla(nefes.map((x) => x.zorluk)),
+    "nefes sayısı": nefes.length,
+  });
+}
+if (satirlar.length > 0) {
+  console.log("Zorluk (yaklaşık hamle sayısı):");
+  console.table(satirlar);
+  const sapma = uretilenler.map((x) => Math.abs(x.zorluk - x.hedef));
+  console.log(`Hedeften sapma: ortalama ${ortalama(sapma).toFixed(1)}, en çok ${Math.max(...sapma).toFixed(1)} hamle`);
+}
 
 const toplam = SON - ILK + 1;
 console.log(`${boyutlar.size} farklı boyut, ${kareOlmayan} level kare değil.`);

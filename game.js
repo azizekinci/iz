@@ -3,11 +3,13 @@ const HIZ = 25; // topun hızı: 1. levelde saniyede kaç kare (ekrandaki hız h
 // Bölüm bitince gösterilen mesajlar
 const MESAJLAR = ["GÜZEL", "TEMİZ", "TAMAMDIR"];
 
-// Level geçişinin süreleri (milisaniye), toplam 1,3 saniye
-const MESAJ_KAYMA_SURESI = 225; // mesajın girişi, çıkışı da aynı sürer
-const MESAJ_DURMA_SURESI = 550; // mesajın ortada durması
-const HARITA_GELIS_SURESI = 300; // yeni haritanın belirmesi
-const MESAJ_SURESI = 2 * MESAJ_KAYMA_SURESI + MESAJ_DURMA_SURESI;
+// Level geçişinin süreleri (milisaniye), toplam 1,3 saniye.
+// Üstte sırayla: seviye yazısı çıkar, mesaj girer, durur, çıkar, yeni seviye girer.
+const YAZI_KAYMA_SURESI = 180; // bir yazının girişi ya da çıkışı
+const YAZI_KAYMA_MIKTARI = 40; // yazı kaç piksel yana kayar
+const MESAJ_DURMA_SURESI = 460;
+const MESAJ_SURESI = 3 * YAZI_KAYMA_SURESI + MESAJ_DURMA_SURESI;
+const HARITA_GELIS_SURESI = 300; // yeni haritanın ve seviye yazısının belirmesi
 const TEMA_GECIS_SURESI = 600; // arka planın yeni temaya dönmesi
 
 // Renk temaları: her levelde sıradakine geçilir, sonuncudan sonra başa dönülür.
@@ -93,6 +95,7 @@ let oncekiZaman = null;
 let gecis = null;
 let sonMesaj = null;
 let hazirSeviye = null; // önceden üretilen level: { no, seviye }
+let isci = null; // sonraki leveli arka planda üreten Web Worker
 
 let iz = []; // topun son kaymaları, her biri düz bir şerit (izeEkle)
 let tozlar = []; // havadaki parçacıklar (tozEkle)
@@ -561,39 +564,76 @@ function mesajSec() {
   return sonMesaj;
 }
 
-// 1. aşama: mesaj sağdan girer, ortada durur, soldan çıkar
+// Yazının yana kaymış ve sönmüş hali; oran 0 ise yerinde ve görünür
+function yaziHali(oran) {
+  return {
+    transform: `translateX(${oran * YAZI_KAYMA_MIKTARI}px)`,
+    opacity: 1 - Math.abs(oran),
+  };
+}
+
+// 1. aşama: üstteki seviye yazısı sola kayıp söner, yerine mesaj gelip gider.
+// Bu sırada haritada bitiş dalgası yayılır.
 function gecisiBaslat() {
+  const seviyeYazisi = document.getElementById("seviyeYazisi");
   const mesaj = document.getElementById("mesaj");
   mesaj.textContent = mesajSec();
 
-  // Mesajın durmaya ve çıkmaya başladığı anlar (0 ile 1 arası oran)
-  const durma = MESAJ_KAYMA_SURESI / MESAJ_SURESI;
-  const cikma = 1 - durma;
+  const mesajinSuresi = MESAJ_SURESI - YAZI_KAYMA_SURESI;
+  const giris = YAZI_KAYMA_SURESI / mesajinSuresi; // 0 ile 1 arası oran
 
   gecis = {
     asama: "mesaj",
     zamanlayicilar: [
-      // Genelde çoktan hazırdır (yeniSeviyeyiGoster); değilse dalga bitince üret
+      // Genelde çoktan hazırdır (arkadaHazirla); değilse dalga bitince üret
       setTimeout(siradakiniHazirla, DALGA_YAYILMA_SURESI + DALGA_AYDINLANMA_SURESI),
       setTimeout(yeniSeviyeyiGoster, MESAJ_SURESI),
     ],
     efektler: [
+      seviyeYazisi.animate([yaziHali(0), yaziHali(-1)], {
+        duration: YAZI_KAYMA_SURESI,
+        easing: "ease-in",
+        fill: "forwards",
+      }),
       mesaj.animate(
         [
-          { transform: "translateX(100%)", easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
-          { transform: "translateX(0)", offset: durma },
-          { transform: "translateX(0)", offset: cikma, easing: "cubic-bezier(0.7, 0, 0.84, 0)" },
-          { transform: "translateX(-100%)" },
+          { ...yaziHali(1), easing: "ease-out" },
+          { ...yaziHali(0), offset: giris },
+          { ...yaziHali(0), offset: 1 - giris, easing: "ease-in" },
+          yaziHali(-1),
         ],
-        { duration: MESAJ_SURESI }
+        { delay: YAZI_KAYMA_SURESI, duration: mesajinSuresi }
       ),
       // Eski harita dalga boyunca görünür, mesaj çıkarken kaybolur
       canvas.animate(
-        [{ opacity: 1 }, { opacity: 1, offset: cikma }, { opacity: 0 }],
+        [{ opacity: 1 }, { opacity: 1, offset: 1 - YAZI_KAYMA_SURESI / MESAJ_SURESI }, { opacity: 0 }],
         { duration: MESAJ_SURESI, fill: "forwards" }
       ),
     ],
   };
+}
+
+// Sonraki leveli üreten işçi (Web Worker): ayrı bir iş parçacığında çalışır,
+// bu yüzden oyunu dondurmaz. Dosyadan açılan sayfada işçi ayrı bir dosyadan
+// yüklenemez; kodunu ureticiKur fonksiyonunun metninden oluşturuyoruz.
+function isciyiKur() {
+  try {
+    const kod = `
+      const uret = (${ureticiKur})();
+      onmessage = ({ data: no }) => postMessage({ no, seviye: uret(no) });
+    `;
+    isci = new Worker(URL.createObjectURL(new Blob([kod])));
+    isci.onmessage = ({ data }) => {
+      if (data.no === seviyeNo + 1) hazirSeviye = data;
+    };
+    isci.onerror = () => (isci = null);
+  } catch {
+    isci = null; // desteklenmiyorsa level geçiş sırasında üretilir
+  }
+}
+
+function arkadaHazirla(no) {
+  if (isci && no > SEVIYELER.length) isci.postMessage(no);
 }
 
 function siradakiniHazirla() {
@@ -608,12 +648,13 @@ function yeniSeviyeyiGoster() {
   gecis = {
     asama: "harita",
     zamanlayicilar: [
-      // Bir sonraki leveli şimdiden üret: tuşlar kapalı ve belirme efektini
-      // tarayıcı yürüttüğü için üretim takılma olarak hissedilmez
-      setTimeout(siradakiniHazirla, 50),
       setTimeout(gecisiBitir, HARITA_GELIS_SURESI),
     ],
     efektler: [
+      document.getElementById("seviyeYazisi").animate([yaziHali(1), yaziHali(0)], {
+        duration: HARITA_GELIS_SURESI,
+        easing: "ease-out",
+      }),
       canvas.animate(
         [
           { opacity: 0, transform: "scale(0.96)" },
@@ -691,6 +732,7 @@ function seviyeyiAc(no) {
   boyutlandir(); // haritanın boyutu ve şekli değişti
   ciz();
   document.getElementById("seviyeYazisi").textContent = "Seviye " + no;
+  arkadaHazirla(no + 1);
 }
 
 function bolumuYenidenBaslat() {
@@ -742,4 +784,5 @@ cssRenkleri(RENKLER);
 document.documentElement.style.setProperty("--temaGecisi", TEMA_GECIS_SURESI + "ms");
 
 // Oyunu kalınan levelden başlat
+isciyiKur();
 seviyeyiAc(kayitliSeviye());

@@ -23,7 +23,6 @@
 
     header {
       position: relative;
-      z-index: 2; /* bitiş ekranının üstünde kalsın */
       flex: none;
       height: 64px;
       display: flex;
@@ -66,22 +65,20 @@
       align-items: center;
     }
 
-    /* Ekranı boydan boya geçen bant: yazı, boyalı karelerin üstünde de okunur.
-       Beklerken ekranın solunda gizlidir; hareketini game.js verir. */
+    /* Seviye yazısının yerinde çıkar; beklerken görünmez, hareketini game.js verir */
     #mesaj {
-      position: fixed;
+      position: absolute;
       inset: 0;
-      margin: auto 0;
-      height: 2.6em;
+      margin: 0;
       display: flex;
       justify-content: center;
       align-items: center;
-      transform: translateX(-100%);
-      background: var(--arkaplan);
-      font-size: clamp(22px, 5vw, 38px);
+      opacity: 0;
+      color: var(--boyali);
+      font-size: 20px;
       font-weight: 400;
-      letter-spacing: 0.4em;
-      text-indent: 0.4em; /* son harfin boşluğunu dengeler */
+      letter-spacing: 0.3em;
+      text-indent: 0.3em; /* son harfin boşluğunu dengeler */
       white-space: nowrap;
       pointer-events: none;
     }
@@ -90,10 +87,10 @@
 <body>
   <header>
     <h1 id="seviyeYazisi">Seviye 1</h1>
+    <p id="mesaj" role="status"></p>
     <button id="yeniden" type="button" title="Yeniden başlat (R)" aria-label="Yeniden başlat">↻</button>
   </header>
   <main id="alan"><canvas id="oyun"></canvas></main>
-  <p id="mesaj" role="status"></p>
   <script src="seviyeler.js"></script>
   <script src="uretici.js"></script>
   <script src="game.js"></script>
