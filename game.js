@@ -1,4 +1,4 @@
-const HIZ = 25; // topun hızı: saniyede kaç kare
+const HIZ = 25; // topun hızı: 1. levelde saniyede kaç kare (ekrandaki hız her levelde aynı)
 
 // Oyundaki bütün renkler. CSS de bunları kullanır: --arkaplan, --yazi ...
 const RENKLER = {
@@ -52,6 +52,7 @@ const canvas = document.getElementById("oyun");
 const ctx = canvas.getContext("2d");
 const zemin = document.createElement("canvas"); // yolun hazır resmi
 let kare; // bir karenin piksel boyutu, boyutlandir() hesaplar
+let kareHizi; // bu levelde saniyede kaç kare, boyutlandir() hesaplar
 
 // --- Oyun mantığı (çizim yapmaz) ---
 
@@ -105,7 +106,7 @@ function kaymayiIlerlet(saniye) {
   const { yon, mesafe, baslangic } = kayma;
 
   // yol = hız x zaman, ama hedefi aşma
-  kayma.gidilen = Math.min(kayma.gidilen + HIZ * saniye, mesafe);
+  kayma.gidilen = Math.min(kayma.gidilen + kareHizi * saniye, mesafe);
   oyuncu.satir = baslangic.satir + yon.satir * kayma.gidilen;
   oyuncu.sutun = baslangic.sutun + yon.sutun * kayma.gidilen;
 
@@ -132,23 +133,29 @@ function kaymayiIlerlet(saniye) {
 
 // --- Çizim (oyunun durumunu değiştirmez) ---
 
+// Verilen harita pencereye sığsın diye bir kare kaç piksel olmalı?
+function kareBoyutu(h, yogunluk) {
+  const alan = document.getElementById("alan");
+  const sigan = Math.min(
+    alan.clientWidth / h[0].length,
+    alan.clientHeight / h.length
+  );
+  return Math.max(1, Math.floor(sigan * yogunluk));
+}
+
 // Oyun alanını pencereye sığdırır
 function boyutlandir() {
-  const alan = document.getElementById("alan");
-  const satirSayisi = harita.length;
-  const sutunSayisi = harita[0].length;
-
   // Yoğun ekranlarda 1 CSS pikseli birden çok gerçek pikseldir.
   // Canvas'ı gerçek piksel sayısıyla oluşturmak görüntüyü net tutar.
   const yogunluk = window.devicePixelRatio || 1;
-  const sigan = Math.min(
-    alan.clientWidth / sutunSayisi,
-    alan.clientHeight / satirSayisi
-  );
-  kare = Math.max(1, Math.floor(sigan * yogunluk));
+  kare = kareBoyutu(harita, yogunluk);
 
-  canvas.width = sutunSayisi * kare;
-  canvas.height = satirSayisi * kare;
+  // Büyük haritada kareler küçülür. Top ekranda yavaşlamasın diye
+  // saniyede geçtiği kare sayısını aynı oranda artır.
+  kareHizi = (HIZ * kareBoyutu(SEVIYELER[0].harita, yogunluk)) / kare;
+
+  canvas.width = harita[0].length * kare;
+  canvas.height = harita.length * kare;
   canvas.style.width = canvas.width / yogunluk + "px";
   canvas.style.height = canvas.height / yogunluk + "px";
 
