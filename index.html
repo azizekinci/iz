@@ -61,9 +61,8 @@
     }
     #seviyeSayisi > span { grid-area: 1 / 1; justify-self: start; }
 
-    #yeniden {
+    .ikon {
       position: absolute;
-      right: 12px;
       width: 44px;
       height: 44px;
       padding: 0;
@@ -71,11 +70,12 @@
       background: none;
       color: var(--boyali);
       cursor: pointer;
-      opacity: 0.8;
-      transition: color var(--temaGecisi) ease, opacity 0.2s;
+      transition: color var(--temaGecisi) ease;
     }
 
-    #yeniden svg {
+    .ikon svg {
+      opacity: 0.8;
+      transition: opacity 0.2s;
       display: block;
       width: 24px;
       height: 24px;
@@ -85,15 +85,56 @@
       stroke-width: 1.5;
     }
 
-    #yeniden:active { opacity: 1; }
+    /* Seviye yazısı ortada; ikonlar iki kenarda durur */
+    #yardimAc { left: 12px; }
+    #ipucu { right: 56px; }
+    #yeniden { right: 12px; }
+
+    .ikon:active svg { opacity: 1; }
     /* Dokunmatikte üzerine gelme yoktur; basınca takılı kalmasın */
     @media (hover: hover) {
-      #yeniden:hover { opacity: 1; }
+      .ikon:hover svg { opacity: 1; }
     }
-    #yeniden:focus-visible { outline: 1px solid var(--boyali); }
+
+    /* Fareyle üzerine gelince ikonun altında çıkan ad. Dokunmatikte yoktur. */
+    @media (hover: hover) and (pointer: fine) {
+      .ikon::after {
+        content: attr(data-etiket);
+        position: absolute;
+        top: calc(100% + 2px);
+        right: 0; /* sağdaki ikonlarda ekrandan taşmasın */
+        padding: 7px 10px;
+        border: 1px solid var(--yol);
+        background: var(--arkaplan);
+        color: var(--yazi);
+        font: 400 12px/1 Bahnschrift, "Segoe UI Semibold", system-ui, sans-serif;
+        letter-spacing: 0.06em;
+        text-transform: none;
+        white-space: nowrap;
+        pointer-events: none;
+        opacity: 0;
+        transform: translateY(-4px);
+        transition: opacity 0.15s, transform 0.15s;
+      }
+      #yardimAc::after { left: 0; right: auto; }
+      .ikon:hover::after {
+        opacity: 1;
+        transform: none;
+        transition-delay: 0.3s; /* fare üstünden geçerken hemen çıkmasın */
+      }
+    }
+
+    .ikon:focus-visible { outline: 1px solid var(--boyali); }
+
+    /* İpucu hakkı bitti */
+    #ipucu[aria-disabled="true"] { cursor: default; }
+    #ipucu[aria-disabled="true"] svg { opacity: 0.25; }
 
     @media (pointer: coarse) {
-      #yeniden { width: 48px; height: 48px; right: 8px; }
+      .ikon { width: 48px; height: 48px; }
+      #yardimAc { left: 8px; }
+      #ipucu { right: 56px; }
+      #yeniden { right: 8px; }
     }
 
     main {
@@ -136,12 +177,93 @@
       text-shadow: 0 0 12px var(--boyali);
       transition: opacity 0.2s, color 0.2s, text-shadow 0.2s;
     }
+
+    /* Nasıl oynanır kutusu */
+    #yardim {
+      box-sizing: border-box;
+      width: min(320px, calc(100vw - 32px));
+      padding: 24px 16px 16px;
+      border: 1px solid var(--yol);
+      background: var(--arkaplan);
+      color: var(--yazi);
+      text-align: center;
+      text-transform: none;
+      touch-action: none;
+      outline: none;
+    }
+    #yardim::backdrop { background: rgba(0, 0, 0, 0.6); }
+
+    #ornek { margin: 0 auto; }
+
+    /* Yalnızca son adımda görünür ama yeri hep ayrılır; kutu zıplamasın */
+    #ornekSayac {
+      display: flex;
+      justify-content: center;
+      gap: 24px;
+      margin: 12px 0;
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      font-variant-numeric: tabular-nums;
+      visibility: hidden;
+    }
+    #ornekSayac.gorunur { visibility: visible; }
+    #ornekSayac .tuttu { color: var(--boyali); text-shadow: 0 0 12px var(--boyali); }
+
+    #yardimYazisi {
+      display: grid;
+      place-items: center;
+      min-height: 44px;
+      margin: 0 0 12px;
+      font-size: 16px;
+      line-height: 22px;
+    }
+
+    #yardimAlt { display: flex; justify-content: space-between; align-items: center; }
+
+    #yardimAlt button {
+      min-width: 72px;
+      height: 48px;
+      padding: 0;
+      border: none;
+      background: none;
+      color: var(--boyali);
+      font: inherit;
+      font-size: 15px;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+    }
+    #yardimAlt button:focus-visible { outline: 1px solid var(--boyali); }
+    #yardimAlt button:disabled { visibility: hidden; }
+    #yardimAlt svg {
+      display: block;
+      width: 24px;
+      height: 24px;
+      margin: auto;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
+    }
+
+    #adimlar { display: flex; gap: 8px; }
+    #adimlar i { box-sizing: border-box; width: 8px; height: 8px; border: 1px solid var(--boyali); }
+    #adimlar i.acik { background: var(--boyali); }
   </style>
 </head>
 <body>
   <header>
     <h1 id="seviyeYazisi">Seviye <span id="seviyeSayisi"><span id="eskiSayi" aria-hidden="true"></span><span id="yeniSayi">1</span></span></h1>
-    <button id="yeniden" type="button" title="Yeniden başlat (R)" aria-label="Yeniden başlat">
+    <button id="yardimAc" class="ikon" type="button" data-etiket="Nasıl oynanır" aria-label="Nasıl oynanır">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8" />
+        <path d="M9.6 10a2.4 2.4 0 1 1 3.6 2.1c-.8.5-1.2.9-1.2 1.7M12 15.4v1.5" />
+      </svg>
+    </button>
+    <button id="ipucu" class="ikon" type="button" data-etiket="İpucu" aria-label="İpucu">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9.5 17v-1.6c0-.8-.4-1.4-1-2a5.5 5.5 0 1 1 7 0c-.6.6-1 1.2-1 2V17zM10 19.8h4" />
+      </svg>
+    </button>
+    <button id="yeniden" class="ikon" type="button" data-etiket="Yeniden başlat" aria-label="Yeniden başlat">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M19 12a7 7 0 1 1-2.05-4.95L19 9.1M19 4.6v4.5h-4.5" />
       </svg>
@@ -156,10 +278,23 @@
       </p>
     </div>
   </main>
+  <dialog id="yardim" aria-label="Nasıl oynanır">
+    <canvas id="ornek"></canvas>
+    <p id="ornekSayac"><span>HAMLE <span id="ornekHamle">0</span></span><span id="ornekHedef"></span></p>
+    <p id="yardimYazisi" aria-live="polite"></p>
+    <div id="yardimAlt">
+      <button id="yardimGeri" type="button" aria-label="Önceki adım">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+      </button>
+      <span id="adimlar" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <button id="yardimIleri" type="button"></button>
+    </div>
+  </dialog>
   <script src="seviyeler.js"></script>
   <script src="uretici.js"></script>
   <script src="hedefler.js"></script>
   <script src="cozucu.js"></script>
+  <script src="yardim.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

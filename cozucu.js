@@ -16,6 +16,9 @@ function cozucuKur() {
   // Her yol karesi bir istektir: "beni boyayan kaymalardan en az biri yapılsın".
   // A'yı boyayan her kayma B'yi de boyuyorsa B'yi ayrıca izlemek gerekmez.
   // Geriye az sayıda istek kalır; durum = topun yeri + karşılanan istekler.
+  //
+  // Haritada 2 olan (oyunda boyanmış) kareler istek sayılmaz; böylece yarım
+  // kalmış bir oyun da çözülebilir. O zaman baslangic topun şu anki yeridir.
   function hazirla({ harita, baslangic }) {
     const n = harita[0].length;
     const ilkYer = baslangic.satir * n + baslangic.sutun;
@@ -41,6 +44,9 @@ function cozucuKur() {
       });
     }
     boyayanlar.delete(ilkYer); // baştan boyalı
+    for (const kare of [...boyayanlar.keys()]) {
+      if (harita[Math.floor(kare / n)][kare % n] === 2) boyayanlar.delete(kare);
+    }
 
     // Aynı istekleri birleştir, başka bir isteğin zaten kapsadıklarını at
     const farkli = [...new Map([...boyayanlar.values()].map((k) => [k.join(), k])).values()];
@@ -291,5 +297,11 @@ function cozucuKur() {
     return cozum ? Math.min(cozum.length, seviye.cozum.length) : seviye.cozum.length;
   }
 
-  return { hazirla, isinArama, kesinArama, hizliHedef };
+  // Yarım kalmış oyunun çözümündeki ilk hamle ("→" gibi), bulunamazsa null
+  function ipucuYonu(durum) {
+    const cozum = isinArama(hazirla(durum), HIZLI_GENISLIK);
+    return cozum ? cozum[0] : null;
+  }
+
+  return { hazirla, isinArama, kesinArama, hizliHedef, ipucuYonu };
 }

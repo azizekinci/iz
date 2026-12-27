@@ -51,6 +51,11 @@ const SAYAC_ALANI = 44; // haritanın altında sayaca ayrılan yer (piksel)
 
 const IKON_DONUS_SURESI = 450; // yeniden başlat ikonunun bir turu
 
+// İpucu oku
+const IPUCU_HIZI = 1.6; // ipucu uçlarının akış hızı (saniyede kare)
+const IPUCU_ARALIGI = 0.65; // uçların arası (kare)
+const IPUCU_UZUNLUGU = 2.5; // uçlar topun en çok bu kadar önüne gider (kare)
+
 // Topun arkasındaki iz
 const IZ_SURESI = 250; // sönme süresi (milisaniye)
 const IZ_GUCU = 0.6; // topun hemen arkasındaki saydamlık (0 ile 1 arası)
@@ -82,6 +87,7 @@ const BOYALI = 2; // boyanmış yol
 // localStorage'daki adlar
 const KAYIT_ADI = "boyama-oyunu-seviye"; // kalınan level
 const TUTTURULAN_KAYIT_ADI = "boyama-oyunu-tutturulan"; // hedefi tutturulan leveller: [3, 7, ...]
+const IPUCU_KAYIT_ADI = "boyama-oyunu-ipucu"; // ipucu hakkı kullanılan son level
 const REKOR_KAYIT_ADI = "boyama-oyunu-rekorlar"; // hedeften az hamle: { "312": 29 }
 
 let seviyeNo; // 1'den başlar
@@ -117,6 +123,13 @@ let tozSirasi = 0;
 let efektBitisi = 0; // son iz veya tozun söneceği an
 let dalga = null; // level bitiş dalgası (dalgayiBaslat)
 
+// Her levelde bir ipucu hakkı vardır (İpucu bölümüne bak)
+let ipucuYonu = null; // gösterilen okun yönü, ok yoksa null
+let ipucuBekliyor = false; // top kayarken istendi, durunca hesaplanacak
+let ipucuIstegi = null; // hesaplanan isteğin numarası; vazgeçilince null
+let ipucuSayaci = 0;
+let ipucuKullanilan = null; // hakkın kullanıldığı level
+
 // Her yönün satır ve sütunu ne kadar değiştirdiği
 const YUKARI = { satir: -1, sutun: 0 };
 const ASAGI = { satir: 1, sutun: 0 };
@@ -134,6 +147,7 @@ const YONLER = {
   KeyA: SOL,
   KeyD: SAG,
 };
+const OK_YONLERI = { "↑": YUKARI, "↓": ASAGI, "←": SOL, "→": SAG }; // cozucu.js'in okları
 
 const canvas = document.getElementById("oyun");
 const ctx = canvas.getContext("2d");
@@ -589,7 +603,50 @@ function ciz() {
   iziCiz();
   topuCiz(); // top haritanın üstünde görünsün diye sonra çizilir
   tozlariCiz();
+  ipucuCiz();
   sayaciYaz();
+}
+
+// Topun önünden gidilecek yöne doğru akan ince uçlar
+function ipucuCiz() {
+  if (!ipucuYonu) return;
+  const { satir, sutun } = ipucuYonu;
+
+  // Kısa yolda uçlar duvarı geçmesin
+  let mesafe = 0;
+  while (
+    harita[oyuncu.satir + satir * (mesafe + 1)][oyuncu.sutun + sutun * (mesafe + 1)] !== DUVAR
+  ) {
+    mesafe++;
+  }
+  const bas = TOP_YARICAPI + 0.12; // topun hemen önü (kare)
+  const son = Math.min(mesafe + 0.3, IPUCU_UZUNLUGU);
+  const en = 0.2 * kare; // ucun yarı genişliği
+  const boy = 0.17 * kare;
+
+  // Sağa bakan uçlar çizilir, sonra ipucunun yönüne döndürülür
+  ctx.save();
+  ctx.translate((oyuncu.sutun + 0.5) * kare, (oyuncu.satir + 0.5) * kare);
+  ctx.transform(sutun, satir, -satir, sutun, 0, 0);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = Math.max(1.5, 0.06 * kare);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Uçlar topun önünde belirir, uzaklaştıkça söner
+  const kayik = ((kareZamani / 1000) * IPUCU_HIZI) % IPUCU_ARALIGI;
+  for (let yer = bas + kayik; yer < son; yer += IPUCU_ARALIGI) {
+    const belirme = Math.min(1, (yer - bas) / 0.35);
+    const sonme = Math.min(1, (son - yer) / 0.6);
+    ctx.globalAlpha = 0.95 * belirme * sonme;
+    const x = yer * kare;
+    ctx.beginPath();
+    ctx.moveTo(x - boy, -en);
+    ctx.lineTo(x, 0);
+    ctx.lineTo(x - boy, en);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // Yalnızca bir şey değiştiyse yazar. Aynısını yazmak bile tarayıcıya sayfa
@@ -716,6 +773,7 @@ function animasyonKaresi(zaman) {
     titret();
     hafizadakiYoneKay(bitis);
   }
+  if (ipucuBekliyor && !kayma && !bitti) ipucuHesapla();
   if (bitti && !gecis) {
     hedefiDegerlendir();
     dalgayiBaslat(zaman);
@@ -725,7 +783,7 @@ function animasyonKaresi(zaman) {
   ciz();
 
   // Top dursa da efektler sönene kadar devam et
-  const devam = kayma || dalga || zaman < efektBitisi;
+  const devam = kayma || dalga || ipucuYonu || zaman < efektBitisi;
   animasyonId = devam ? requestAnimationFrame(animasyonKaresi) : null;
 }
 
@@ -740,6 +798,7 @@ function titret() {
 
 // 1. aşama: haritada bitiş dalgası yayılır, sonunda eski harita söner
 function gecisiBaslat() {
+  ipucuVazgec();
   // Bir level önden üret: geçişte top durur, işçi oyunla işlemci yarışına girmez
   arkadaHazirla(seviyeNo + 2);
   gecis = {
@@ -763,20 +822,33 @@ function gecisiBaslat() {
 // bu yüzden oyunu dondurmaz. Dosyadan açılan sayfada işçi ayrı bir dosyadan
 // yüklenemez; kodunu ureticiKur ve cozucuKur fonksiyonlarının metninden
 // oluşturuyoruz. Hedefi önceden hesaplanmamış levellerin hedefini de bulur.
+// İpucunu da o hesaplar; mesajlar tur alanıyla ayrılır: "seviye" veya "ipucu".
 function isciyiKur() {
   try {
     const kod = `
       const uret = (${ureticiKur})();
       const cozucu = (${cozucuKur})();
-      onmessage = ({ data: { no, hazirHedef } }) => {
+      onmessage = ({ data }) => {
+        if (data.tur === "ipucu") {
+          const ok = cozucu.ipucuYonu(data.durum);
+          postMessage({ tur: "ipucu", istek: data.istek, ok });
+          return;
+        }
+        const { no, hazirHedef } = data;
         const seviye = uret(no);
         seviye.hedef = hazirHedef || cozucu.hizliHedef(seviye);
-        postMessage({ no, seviye });
+        postMessage({ tur: "seviye", no, seviye });
       };
     `;
     isci = new Worker(URL.createObjectURL(new Blob([kod])));
-    isci.onmessage = ({ data }) => hazirSeviyeler.set(data.no, data.seviye);
-    isci.onerror = () => (isci = null);
+    isci.onmessage = ({ data }) => {
+      if (data.tur === "ipucu") ipucuGoster(data.istek, data.ok);
+      else hazirSeviyeler.set(data.no, data.seviye);
+    };
+    isci.onerror = () => {
+      isci = null;
+      if (ipucuIstegi !== null) ipucuHesapla(); // cevabı artık gelmez
+    };
   } catch {
     isci = null; // desteklenmiyorsa level geçiş sırasında üretilir
   }
@@ -786,7 +858,7 @@ function arkadaHazirla(no) {
   if (!isci || no <= SEVIYELER.length || hazirSeviyeler.has(no)) return;
   hazirSeviyeler.set(no, null); // istendi, henüz gelmedi
   const hazirHedef = HEDEFLER[no - 1];
-  isci.postMessage({ no, hazirHedef: hazirHedef && hazirHedef.cozum.length });
+  isci.postMessage({ tur: "seviye", no, hazirHedef: hazirHedef && hazirHedef.cozum.length });
 }
 
 function siradakiniHazirla() {
@@ -847,12 +919,57 @@ function gecisiHizlandir() {
   else gecisiBitir();
 }
 
+// --- İpucu ---
+
+function ipucuIste() {
+  if (gecis || bitti || ipucuKullanilan === seviyeNo) return;
+  if (ipucuIstegi !== null) return; // zaten hesaplanıyor
+  if (kayma) ipucuBekliyor = true; // top durunca animasyonKaresi hesaplatır
+  else ipucuHesapla();
+}
+
+function ipucuHesapla() {
+  ipucuBekliyor = false;
+  ipucuIstegi = ++ipucuSayaci;
+  const durum = { harita, baslangic: oyuncu };
+  if (isci) isci.postMessage({ tur: "ipucu", istek: ipucuIstegi, durum });
+  else ipucuGoster(ipucuIstegi, cozucu.ipucuYonu(durum));
+}
+
+// Hak ancak burada, ok gerçekten gösterilince biter
+function ipucuGoster(istek, ok) {
+  if (istek !== ipucuIstegi) return; // bu arada durum değişti, cevap eskidi
+  ipucuIstegi = null;
+  if (!ok) return;
+  ipucuYonu = OK_YONLERI[ok];
+  ipucuKullanilan = seviyeNo;
+  kayitYaz(IPUCU_KAYIT_ADI, seviyeNo);
+  ipucuIkonunuYenile();
+  animasyonuBaslat();
+}
+
+// Oku kaldırır, bekleyen isteği geçersiz kılar
+function ipucuVazgec() {
+  ipucuYonu = null;
+  ipucuBekliyor = false;
+  ipucuIstegi = null;
+}
+
+function ipucuIkonunuYenile() {
+  const bittiMi = ipucuKullanilan === seviyeNo;
+  const ikon = document.getElementById("ipucu");
+  ikon.setAttribute("aria-disabled", bittiMi);
+  ikon.dataset.etiket = bittiMi ? "İpucu kullanıldı" : "İpucu";
+}
+
 // --- Klavye, parmak, buton ve pencere ---
 
 // Klavye de parmak da topu buradan yönlendirir; tuş hafızası ikisinde de aynıdır
 function yonVer(yon) {
-  if (gecis) return; // level geçişinde yön verilmez
-  if (hareketEt(yon, performance.now())) animasyonuBaslat();
+  if (gecis || yardimAcikMi()) return; // level geçişinde ve yardımda yön verilmez
+  if (!hareketEt(yon, performance.now())) return;
+  ipucuVazgec(); // top yer değiştirdi
+  animasyonuBaslat();
 }
 
 // --- Tema ---
@@ -896,6 +1013,7 @@ function temayiUygula(no) {
 function seviyeyiAc(no) {
   gecisiBitir();
   animasyonuDurdur();
+  ipucuVazgec();
   seviyeNo = no;
   seviye = seviyeyiGetir(no);
   for (const eski of hazirSeviyeler.keys()) if (eski <= no) hazirSeviyeler.delete(eski);
@@ -906,6 +1024,7 @@ function seviyeyiAc(no) {
   boyutlandir(); // haritanın boyutu ve şekli değişti
   ciz();
   document.getElementById("yeniSayi").textContent = no;
+  ipucuIkonunuYenile();
   arkadaHazirla(no + 1);
 }
 
@@ -922,6 +1041,7 @@ function bolumuYenidenBaslat() {
   ikonuDondur();
   gecisiBitir(); // geçiş sürüyorsa iptal et
   animasyonuDurdur(); // süren kayma varsa iptal et
+  ipucuVazgec();
   yenidenBaslat();
   ciz();
 }
@@ -929,6 +1049,16 @@ function bolumuYenidenBaslat() {
 document.addEventListener("keydown", (olay) => {
   // Ctrl+R gibi tarayıcı kısayollarına karışma
   if (olay.ctrlKey || olay.metaKey || olay.altKey) return;
+
+  // Yardım açıkken tuşlar oyuna gitmez. Esc'yi ve kutudaki butonlarda
+  // Space / Enter'ı tarayıcı kendisi halleder.
+  if (yardimAcikMi()) {
+    if (olay.code === "ArrowLeft" || olay.code === "ArrowRight") {
+      olay.preventDefault();
+      if (!olay.repeat) yardimdaIlerle(olay.code === "ArrowRight" ? 1 : -1);
+    }
+    return;
+  }
 
   if (olay.key.toLowerCase() === "r") {
     olay.preventDefault();
@@ -959,7 +1089,7 @@ let parmak = null;
 
 document.addEventListener("pointerdown", (olay) => {
   if (olay.pointerType === "mouse" || parmak) return; // ikinci parmağı yok say
-  if (olay.target.closest("#yeniden")) return; // butona basmak topu oynatmasın
+  if (olay.target.closest("button, #yardim")) return; // butonlar ve yardım topu oynatmasın
   parmak = { id: olay.pointerId, x: olay.clientX, y: olay.clientY, yon: null };
 });
 
@@ -1001,6 +1131,17 @@ document.getElementById("yeniden").addEventListener("click", (olay) => {
   bolumuYenidenBaslat();
 });
 
+document.getElementById("ipucu").addEventListener("click", (olay) => {
+  olay.currentTarget.blur();
+  ipucuIste();
+});
+
+document.getElementById("yardimAc").addEventListener("click", (olay) => {
+  olay.currentTarget.blur(); // kutu kapanınca da odak ikona dönmesin
+  parmak = null;
+  yardimiAc();
+});
+
 window.addEventListener("resize", () => {
   boyutlandir();
   ciz();
@@ -1010,6 +1151,7 @@ cssRenkleri(RENKLER);
 
 // Oyunu kalınan levelden başlat
 isciyiKur();
+ipucuKullanilan = kayitOku(IPUCU_KAYIT_ADI);
 seviyeyiAc(kayitliSeviye());
 
 // En sonda: açılışta renkler hemen yerinde olsun, yalnızca sonraki tema
