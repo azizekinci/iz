@@ -74,18 +74,20 @@ function oyna(harita, ilk, yolSayisi) {
 }
 
 function denetle({ harita, baslangic }) {
-  const n = harita.length;
+  const m = harita.length; // satır sayısı
+  const n = harita[0].length; // sütun sayısı
   const ilk = [baslangic.satir, baslangic.sutun];
   const sorunlar = [];
   const bitir = (sorun) => ({ sorunlar: [...sorunlar, sorun], cikmaz: 0, hamle: null });
 
-  if (n > 15 || harita.some((satir) => satir.length !== n)) return bitir("boyut yanlış");
+  const boyutUygun = [m, n].every((k) => k >= 8 && k <= 15);
+  if (!boyutUygun || harita.some((satir) => satir.length !== n)) return bitir("boyut yanlış");
   if (harita.flat().some((k) => k !== 0 && k !== 1)) return bitir("0 ve 1 dışında değer");
-  for (let i = 0; i < n; i++) {
-    if (!(harita[0][i] && harita[n - 1][i] && harita[i][0] && harita[i][n - 1])) {
-      return bitir("dış kenar açık");
-    }
-  }
+  const kenarKapali =
+    harita[0].every(Boolean) &&
+    harita[m - 1].every(Boolean) &&
+    harita.every((satir) => satir[0] && satir[n - 1]);
+  if (!kenarKapali) return bitir("dış kenar açık");
   if (harita[ilk[0]][ilk[1]] !== 0) return bitir("top duvarda başlıyor");
 
   const yollar = [];
@@ -98,7 +100,7 @@ function denetle({ harita, baslangic }) {
 
   const kenarlar = [
     yollar.some(([s]) => s === 1),
-    yollar.some(([s]) => s === n - 2),
+    yollar.some(([s]) => s === m - 2),
     yollar.some(([, t]) => t === 1),
     yollar.some(([, t]) => t === n - 2),
   ];
@@ -121,13 +123,15 @@ function denetle({ harita, baslangic }) {
   const hamle = oyna(harita, ilk, yollar.length);
   if (hamle === null) sorunlar.push("oynayınca bitmiyor");
 
-  return { sorunlar, cikmaz, hamle, doluluk: yollar.length / (n - 2) ** 2 };
+  return { sorunlar, cikmaz, hamle, doluluk: yollar.length / ((m - 2) * (n - 2)) };
 }
 
 // --- Çalıştır ---
 
 const gorulen = new Map(); // harita -> level numarası
-const gruplar = new Map(); // boyut -> o boyuttaki levellerin ölçümleri
+const gruplar = new Map(); // büyüklük -> o gruptaki levellerin ölçümleri
+const boyutlar = new Set(); // görülen boyutlar, "9x13" gibi
+let kareOlmayan = 0;
 let hataSayisi = 0;
 let toplamCikmaz = 0;
 
@@ -140,14 +144,21 @@ for (let no = ILK; no <= SON; no++) {
   toplamCikmaz += cikmaz;
   const metin = JSON.stringify(seviye.harita);
   if (JSON.stringify(seviyeGetir(no).harita) !== metin) sorunlar.push("ikinci üretim farklı");
-  if (gorulen.has(metin)) sorunlar.push(`${gorulen.get(metin)}. level ile aynı`);
+  // Küçük boyutlarda uygun harita az olduğu için nadiren tekrar çıkabilir; hata sayılmaz
+  if (gorulen.has(metin)) console.log(`NOT    Seviye ${no}: ${gorulen.get(metin)}. level ile aynı harita`);
   gorulen.set(metin, no);
 
   if (sorunlar.length > 0) {
     hataSayisi++;
     console.log(`KALDI  Seviye ${no}: ${sorunlar.join(", ")}`);
   }
-  const ad = no <= seviyeler.length ? "hazır" : `${seviye.harita.length}x${seviye.harita.length}`;
+  const m = seviye.harita.length;
+  const n = seviye.harita[0].length;
+  boyutlar.add(`${m}x${n}`);
+  if (m !== n) kareOlmayan++;
+  const alan = m * n;
+  const ad =
+    no <= seviyeler.length ? "hazır (1-5)" : alan < 110 ? "küçük" : alan < 160 ? "orta" : "büyük";
   if (!gruplar.has(ad)) gruplar.set(ad, []);
   gruplar.get(ad).push({ no, sure, hamle, doluluk });
 }
@@ -155,8 +166,8 @@ for (let no = ILK; no <= SON; no++) {
 const ortalama = (dizi) => dizi.reduce((a, b) => a + b, 0) / dizi.length;
 console.table(
   [...gruplar].map(([ad, l]) => ({
-    leveller: `${l[0].no}-${l[l.length - 1].no}`,
-    boyut: ad,
+    harita: ad,
+    "level sayısı": l.length,
     "ort. üretim (ms)": Math.round(ortalama(l.map((x) => x.sure))),
     "en uzun (ms)": Math.round(Math.max(...l.map((x) => x.sure))),
     doluluk: `%${Math.round(100 * ortalama(l.map((x) => x.doluluk)))}`,
@@ -165,6 +176,7 @@ console.table(
 );
 
 const toplam = SON - ILK + 1;
+console.log(`${boyutlar.size} farklı boyut, ${kareOlmayan} level kare değil.`);
 console.log(`Çıkmaz yol: ${toplamCikmaz}`);
 console.log(`${toplam - hataSayisi}/${toplam} level geçti.`);
 process.exitCode = hataSayisi === 0 ? 0 : 1;

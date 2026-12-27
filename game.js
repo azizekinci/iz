@@ -18,24 +18,42 @@ const MESAJ_DURMA_SURESI = 1000; // mesajın ortada durması
 const HARITA_GELIS_SURESI = 350; // yeni haritanın belirmesi
 const MESAJ_SURESI = 2 * MESAJ_KAYMA_SURESI + MESAJ_DURMA_SURESI;
 
-// Oyundaki bütün renkler. CSS de bunları kullanır: --arkaplan, --yazi ...
+// Renk temaları. Her 10 levelde bir sıradakine geçilir, sonuncudan sonra başa
+// dönülür. Hepsi koyu ve mat; boyalı kare yoldan rahat ayrılacak kadar açık.
+const TEMA_LEVEL_SAYISI = 10;
+const TEMALAR = [
+  { arkaplan: "#1b1e22", yol: "#474d56", yolKenari: "#2b2f35", boyali: "#7d9a9e" }, // arduvaz
+  { arkaplan: "#211d1b", yol: "#524945", yolKenari: "#322b28", boyali: "#b08a74" }, // kil
+  { arkaplan: "#1a1f1c", yol: "#454e48", yolKenari: "#29302b", boyali: "#8ba07f" }, // yosun
+  { arkaplan: "#1a1c25", yol: "#444a5a", yolKenari: "#282c38", boyali: "#8492b5" }, // gece
+  { arkaplan: "#201e19", yol: "#4f4b41", yolKenari: "#302d26", boyali: "#b09d6e" }, // kum
+  { arkaplan: "#1f1b21", yol: "#4c4651", yolKenari: "#2e2932", boyali: "#9f889f" }, // mürdüm
+];
+
+// Bütün temalarda aynı kalan renkler
 const RENKLER = {
-  arkaplan: "#1a1f2b", // duvarlar da bu renkte görünür
-  yol: "#56637a",
-  yolKenari: "#333d50", // yolun alt kenarı, kalınlık hissi verir
-  golge: "rgba(0, 0, 0, 0.55)",
-  boyali: "#1de9d0",
-  topParlak: "#ffffff",
-  topOrta: "#eef3f8",
-  topKoyu: "#a9b8ca",
-  topGolgesi: "rgba(8, 20, 35, 0.45)",
-  iz: "#ffffff",
-  yazi: "#eef3f8",
-  buton: "#2a3242",
-  butonUstunde: "#3a4559",
+  cizgi: "rgba(0, 0, 0, 0.32)", // kareleri ayıran çizgi
+  golge: "rgba(0, 0, 0, 0.5)", // tahtanın altındaki gölge
+  topIsik: "#e4e1da",
+  topOrta: "#b9b5ac",
+  topKoyu: "#6d6962",
+  topKenar: "#3b3935", // ışığın hiç gelmediği sağ alt
+  topParlama: "rgba(255, 255, 255, 0.85)",
+  topGolgesi: "rgba(0, 0, 0, 0.5)",
+  iz: "#e4e1da",
+  yazi: "#c8c6c1",
+  buton: "rgba(255, 255, 255, 0.06)",
+  butonUstunde: "rgba(255, 255, 255, 0.12)",
 };
 
-const IZ_SURESI = 160; // izin sönme süresi (milisaniye)
+// Topun arkasındaki iz
+const IZ_SURESI = 90; // sönme süresi (milisaniye)
+const IZ_GUCU = 0.04; // ne kadar belirgin (0 ile 1 arası)
+
+// Top duvara çarpınca
+const SARSILMA_MIKTARI = 3; // tahtanın kayması (piksel)
+const SARSILMA_SURESI = 100; // milisaniye
+const TITRESIM_SURESI = 12; // destekleyen telefonlarda (milisaniye)
 
 // Haritadaki sayıların anlamları
 const BOS = 0;    // boyanmamış yol
@@ -88,6 +106,9 @@ const canvas = document.getElementById("oyun");
 const ctx = canvas.getContext("2d");
 const zemin = document.createElement("canvas"); // yolun hazır resmi
 let kare; // bir karenin piksel boyutu, boyutlandir() hesaplar
+let cizgiler; // kareleri ayıran çizgilerin hazır şekli
+let tema; // açık levelin renkleri, TEMALAR'dan biri
+let sarsinti = null; // süren sarsılma animasyonu
 let kareHizi; // bu levelde saniyede kaç kare, boyutlandir() hesaplar
 
 // --- Oyun mantığı (çizim yapmaz) ---
@@ -153,7 +174,8 @@ function hareketEt(yon) {
   return true;
 }
 
-// Topu geçen süre kadar ilerletir
+// Topu geçen süre kadar ilerletir.
+// Top bu adımda duvara çarptıysa çarptığı yönü, çarpmadıysa null döndürür.
 function kaymayiIlerlet(saniye) {
   const { yon, mesafe, baslangic } = kayma;
 
@@ -180,7 +202,9 @@ function kaymayiIlerlet(saniye) {
     const yeniYon = siradakiYon;
     siradakiYon = null;
     if (yeniYon) hareketEt(yeniYon);
+    return yon;
   }
+  return null;
 }
 
 // --- Çizim (oyunun durumunu değiştirmez) ---
@@ -214,32 +238,33 @@ function boyutlandir() {
   zeminiHazirla();
 }
 
-// Kareyi yola ekler. Sadece yolun dışa bakan köşeleri yuvarlanır.
-function kareEkle(yol, satir, sutun) {
-  const duvar = (s, t) => harita[s][t] === DUVAR;
-  const ust = duvar(satir - 1, sutun);
-  const alt = duvar(satir + 1, sutun);
-  const sol = duvar(satir, sutun - 1);
-  const sag = duvar(satir, sutun + 1);
-  const r = kare * 0.22;
-
-  yol.roundRect(sutun * kare, satir * kare, kare, kare, [
-    ust && sol ? r : 0,
-    ust && sag ? r : 0,
-    alt && sag ? r : 0,
-    alt && sol ? r : 0,
-  ]);
-}
-
 // Verilen koşula uyan bütün kareleri tek bir şekilde toplar
 function karelerinYolu(uygunMu) {
   const yol = new Path2D();
   harita.forEach((satirDizisi, satir) => {
     satirDizisi.forEach((deger, sutun) => {
-      if (uygunMu(deger)) kareEkle(yol, satir, sutun);
+      if (uygunMu(deger)) yol.rect(sutun * kare, satir * kare, kare, kare);
     });
   });
   return yol;
+}
+
+// Yan yana iki yol karesinin arasına ince bir çizgi koyar
+function cizgileriHazirla() {
+  const kalinlik = Math.max(1, Math.round(kare * 0.025));
+  const kayma = Math.floor(kalinlik / 2); // çizgi iki karenin tam arasında dursun
+  const yolMu = (satir, sutun) => harita[satir][sutun] !== DUVAR;
+
+  cizgiler = new Path2D();
+  for (let satir = 1; satir < harita.length; satir++) {
+    for (let sutun = 1; sutun < harita[0].length; sutun++) {
+      if (!yolMu(satir, sutun)) continue;
+      const x = sutun * kare;
+      const y = satir * kare;
+      if (yolMu(satir, sutun - 1)) cizgiler.rect(x - kayma, y, kalinlik, kare);
+      if (yolMu(satir - 1, sutun)) cizgiler.rect(x, y - kayma, kare, kalinlik);
+    }
+  }
 }
 
 // Gölge çizmek yavaştır ve yol hiç değişmez. Bu yüzden zemin bir kez
@@ -251,23 +276,27 @@ function zeminiHazirla() {
   const yol = karelerinYolu((deger) => deger !== DUVAR);
 
   z.save();
-  z.translate(0, kare * 0.1);
+  z.translate(0, Math.round(kare * 0.09));
   z.shadowColor = RENKLER.golge;
   z.shadowBlur = kare * 0.3;
   z.shadowOffsetY = kare * 0.12;
-  z.fillStyle = RENKLER.yolKenari;
+  z.fillStyle = tema.yolKenari;
   z.fill(yol);
   z.restore();
 
-  z.fillStyle = RENKLER.yol;
+  z.fillStyle = tema.yol;
   z.fill(yol);
+
+  cizgileriHazirla();
 }
 
 function haritayiCiz() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(zemin, 0, 0);
-  ctx.fillStyle = RENKLER.boyali;
+  ctx.fillStyle = tema.boyali;
   ctx.fill(karelerinYolu((deger) => deger === BOYALI));
+  ctx.fillStyle = RENKLER.cizgi; // boyanın üstünde de görünsün diye en son
+  ctx.fill(cizgiler);
 }
 
 // Kare cinsinden konumda daire çizer (yarım kare eklemek ortaya getirir)
@@ -290,7 +319,7 @@ function iziCiz() {
       const oran = j / adim;
       const zaman = a.zaman + (b.zaman - a.zaman) * oran;
       const guc = Math.max(0, 1 - (oncekiZaman - zaman) / IZ_SURESI); // 1: yeni, 0: söndü
-      ctx.globalAlpha = 0.12 * guc;
+      ctx.globalAlpha = IZ_GUCU * guc;
       daire(
         a.satir + (b.satir - a.satir) * oran,
         a.sutun + (b.sutun - a.sutun) * oran,
@@ -306,19 +335,31 @@ function topuCiz() {
   const y = (oyuncu.satir + 0.5) * kare;
   const r = kare * 0.34;
 
-  // Işık sol üstten geliyor: parlak nokta merkezden biraz kaymış
-  const isik = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
-  isik.addColorStop(0, RENKLER.topParlak);
-  isik.addColorStop(0.55, RENKLER.topOrta);
-  isik.addColorStop(1, RENKLER.topKoyu);
+  // Zemine düşen gölge: ışık sol üstten geldiği için sağ altta
+  const gx = x + r * 0.28;
+  const gy = y + r * 0.34;
+  const golge = ctx.createRadialGradient(gx, gy, r * 0.55, gx, gy, r * 1.15);
+  golge.addColorStop(0, RENKLER.topGolgesi);
+  golge.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = golge;
+  daire(oyuncu.satir + (gy - y) / kare, oyuncu.sutun + (gx - x) / kare, r * 1.15);
 
-  ctx.save();
-  ctx.shadowColor = RENKLER.topGolgesi;
-  ctx.shadowBlur = kare * 0.15;
-  ctx.shadowOffsetY = kare * 0.07;
-  ctx.fillStyle = isik;
+  // Küre: ışığın vurduğu noktadan uzaklaştıkça koyulaşır
+  const ix = x - r * 0.38;
+  const iy = y - r * 0.42;
+  const govde = ctx.createRadialGradient(ix, iy, 0, ix, iy, r * 1.57);
+  govde.addColorStop(0, RENKLER.topIsik);
+  govde.addColorStop(0.4, RENKLER.topOrta);
+  govde.addColorStop(0.78, RENKLER.topKoyu);
+  govde.addColorStop(1, RENKLER.topKenar);
+  ctx.fillStyle = govde;
   daire(oyuncu.satir, oyuncu.sutun, r);
-  ctx.restore();
+
+  // Küçük, net parlama: hafif eğik bir elips
+  ctx.beginPath();
+  ctx.ellipse(ix, iy, r * 0.13, r * 0.085, -Math.PI / 4, 0, Math.PI * 2);
+  ctx.fillStyle = RENKLER.topParlama;
+  ctx.fill();
 }
 
 function ciz() {
@@ -337,6 +378,7 @@ function animasyonuBaslat() {
 }
 
 function animasyonuDurdur() {
+  if (sarsinti) sarsinti.cancel();
   cancelAnimationFrame(animasyonId);
   animasyonId = null;
   iz = [];
@@ -349,7 +391,8 @@ function animasyonKaresi(zaman) {
   oncekiZaman = zaman;
 
   if (kayma) {
-    kaymayiIlerlet(saniye);
+    const carpma = kaymayiIlerlet(saniye);
+    if (carpma) carpmaHissiVer(carpma);
     iz.push({ satir: oyuncu.satir, sutun: oyuncu.sutun, zaman });
   }
   iz = iz.filter((nokta) => zaman - nokta.zaman < IZ_SURESI);
@@ -360,6 +403,22 @@ function animasyonKaresi(zaman) {
   animasyonId = devam ? requestAnimationFrame(animasyonKaresi) : null;
 
   if (bitti && !gecis) gecisiBaslat();
+}
+
+// Tahtayı çarpma yönünde çok kısa iter; sonra hafifçe geri teper ve durur
+function carpmaHissiVer(yon) {
+  const it = (oran) => {
+    const x = yon.sutun * SARSILMA_MIKTARI * oran;
+    const y = yon.satir * SARSILMA_MIKTARI * oran;
+    return { transform: `translate(${x}px, ${y}px)` };
+  };
+  if (sarsinti) sarsinti.cancel();
+  sarsinti = canvas.animate(
+    [it(0), { ...it(1), offset: 0.3 }, { ...it(-0.3), offset: 0.7 }, it(0)],
+    { duration: SARSILMA_SURESI, easing: "ease-out" }
+  );
+
+  if (navigator.vibrate) navigator.vibrate(TITRESIM_SURESI);
 }
 
 // --- Level geçişi ---
@@ -451,12 +510,28 @@ function gecisiHizlandir() {
 
 // --- Klavye, buton ve pencere ---
 
+// Renkleri CSS'e aktarır: { yazi: "#fff" } -> --yazi
+function cssRenkleri(renkler) {
+  for (const [ad, renk] of Object.entries(renkler)) {
+    document.documentElement.style.setProperty("--" + ad, renk);
+  }
+}
+
+// Sayfanın arka planı CSS'teki transition ile yumuşakça değişir,
+// tahta da yeni renkleriyle belirir
+function temayiUygula(no) {
+  const sira = Math.floor((no - 1) / TEMA_LEVEL_SAYISI);
+  tema = TEMALAR[sira % TEMALAR.length];
+  cssRenkleri(tema);
+}
+
 function seviyeyiAc(no) {
   gecisiBitir();
   animasyonuDurdur();
   seviyeNo = no;
   seviye = seviyeyiGetir(no);
   seviyeyiKaydet(no);
+  temayiUygula(no);
   yenidenBaslat();
   boyutlandir(); // haritanın boyutu ve şekli değişti
   ciz();
@@ -508,10 +583,7 @@ window.addEventListener("resize", () => {
   ciz();
 });
 
-// Renkleri CSS'e aktar
-for (const [ad, renk] of Object.entries(RENKLER)) {
-  document.documentElement.style.setProperty("--" + ad, renk);
-}
+cssRenkleri(RENKLER);
 
 // Oyunu kalınan levelden başlat
 seviyeyiAc(kayitliSeviye());

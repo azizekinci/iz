@@ -6,7 +6,7 @@
 //      topu rastgele kaydırıp geçtiği yerleri yol yap.
 //   2. Çıkmaz yolları başka bir yola bağla.
 //   3. Küçük değişikliklerle (yol ekle / yol sil) haritanın kusurlarını azalt.
-//   4. Kusur kalmadıysa haritayı ver, kaldıysa baştan başla.
+//   4. Kusur kalmadıysa haritayı rastgele aynalayıp ver, kaldıysa baştan başla.
 //
 // Kod bir fonksiyonun içinde duruyor; böylece buradaki isimler
 // game.js'tekilerle çakışmaz. Dışarıya sadece seviyeUret çıkar.
@@ -19,19 +19,18 @@ const seviyeUret = (() => {
 
   const EN_AZ_DOLULUK = 0.58; // iç alanın en az bu kadarı yol olmalı
   const EN_COK_GIRINTI = 0.1; // dışarıya bağlı duvarların iç alana oranı
+  const EN_AZ_GIRINTI_HAKKI = 6; // küçük haritalar birbirine benzemesin diye (kare)
   const EN_COK_ZIKZAK = 1;
   const IYILESTIRME_SAYISI = 4000; // bir haritadan vazgeçmeden önceki deneme
 
-  function boyut(no) {
-    if (no <= 15) return 12;
-    if (no <= 30) return 13;
-    if (no <= 50) return 14;
-    return 15;
-  }
+  const EN_KISA_KENAR = 8;
+  const EN_UZUN_KENAR = 15;
 
-  // Levelin en az kaç hamle gerektirmesini istiyoruz?
-  function hedefHamle(no) {
-    return Math.min(14 + Math.floor((no - 6) / 12), 22);
+  // Levelin en az kaç hamle gerektirmesini istiyoruz? Büyük haritada daha
+  // çok hamle gerekir; oran da 100. levele kadar yavaşça artar.
+  function hedefHamle(no, icAlan) {
+    const oran = 0.11 + 0.03 * Math.min(no / 100, 1);
+    return Math.round(icAlan * oran);
   }
 
   // --- Seed'li rastgele sayı (mulberry32) ---
@@ -51,9 +50,14 @@ const seviyeUret = (() => {
   // --- Harita işlemleri ---
 
   // Üretirken harita hızlı olsun diye tek boyutlu dizidir: h[satir * n + sutun].
+  // n sütun sayısıdır; satır sayısı h.length / n olur.
   // Böylece bir yöne gitmek tek sayı eklemektir: yukarı -n, aşağı +n, sol -1, sağ +1.
   const yonListeleri = {}; // her seferinde yeni dizi oluşturmamak için
   const yonleri = (n) => (yonListeleri[n] ??= [-n, n, -1, 1]);
+  const satirSayisi = (h, n) => h.length / n;
+  const icAlan = (h, n) => (satirSayisi(h, n) - 2) * (n - 2);
+  const girintiHakki = (h, n) =>
+    Math.max(EN_AZ_GIRINTI_HAKKI, Math.ceil(icAlan(h, n) * EN_COK_GIRINTI));
   const baslangicYeri = (n) => n + 1; // satır 1, sütun 1
 
   function yolKomsusu(h, n, yer) {
@@ -74,28 +78,36 @@ const seviyeUret = (() => {
 
   // --- 1. Oyma ---
 
+  function kenarlariDoldur(dizi, n, deger) {
+    for (let yer = 0; yer < dizi.length; yer++) {
+      const sutun = yer % n;
+      const kenarda = yer < n || yer >= dizi.length - n || sutun === 0 || sutun === n - 1;
+      if (kenarda) dizi[yer] = deger;
+    }
+  }
+
   // Dört kenarı dolaşan bir halka açar. Halka dümdüz olsaydı top sadece dört
   // köşede durur, içeri hiç giremezdi. Bu yüzden kenardan içeri birkaç
   // dikdörtgen girinti koyar; halka bunların etrafından dolaşır.
   function cerceveAc(h, n, rastgele) {
-    const disarda = new Uint8Array(n * n);
-    for (let i = 0; i < n; i++) {
-      disarda[i] = disarda[(n - 1) * n + i] = disarda[i * n] = disarda[i * n + n - 1] = 1;
-    }
+    const m = satirSayisi(h, n);
+    const disarda = new Uint8Array(h.length);
+    kenarlariDoldur(disarda, n, 1);
 
-    let kalan = Math.floor((n - 2) ** 2 * EN_COK_GIRINTI); // girinti bütçesi
+    let kalan = girintiHakki(h, n); // girinti bütçesi
     for (let i = 0; i < 6; i++) {
       const en = 2 + rastgele(4);
       const derinlik = 2 + rastgele(2);
       if (en * derinlik > kalan) continue;
       kalan -= en * derinlik;
 
-      const kenar = rastgele(4);
-      const kayma = 1 + rastgele(n - 1 - en); // kenar boyunca nereden başlıyor
+      const kenar = rastgele(4); // üst, alt, sol, sağ
+      const uzunluk = kenar < 2 ? n : m;
+      const kayma = 1 + rastgele(uzunluk - 1 - en); // kenar boyunca nereden başlıyor
       for (let a = 0; a < en; a++) {
         for (let b = 1; b <= derinlik; b++) {
           const x = kayma + a;
-          const yer = [b * n + x, (n - 1 - b) * n + x, x * n + b, x * n + n - 1 - b][kenar];
+          const yer = [b * n + x, (m - 1 - b) * n + x, x * n + b, x * n + n - 1 - b][kenar];
           disarda[yer] = 1;
         }
       }
@@ -103,7 +115,7 @@ const seviyeUret = (() => {
     if (disarda[baslangicYeri(n)]) return false;
 
     // Dışarıya (çapraz da olsa) değen iç kareler halkayı oluşturur
-    for (let yer = n; yer < n * (n - 1); yer++) {
+    for (let yer = n; yer < h.length - n; yer++) {
       if (disarda[yer]) continue;
       const degiyor = [-n - 1, -n, -n + 1, -1, 1, n - 1, n, n + 1].some((k) => disarda[yer + k]);
       if (degiyor) h[yer] = YOL;
@@ -111,17 +123,15 @@ const seviyeUret = (() => {
     return !h.some((k, yer) => k === YOL && genisAlanda(h, n, yer));
   }
 
-  function haritaOy(n, rastgele) {
-    const h = new Uint8Array(n * n);
+  function haritaOy(m, n, rastgele) {
+    const h = new Uint8Array(m * n);
     do h.fill(DUVAR);
     while (!cerceveAc(h, n, rastgele));
-    for (let i = 0; i < n; i++) {
-      h[i] = h[(n - 1) * n + i] = h[i * n] = h[i * n + n - 1] = KILITLI;
-    }
+    kenarlariDoldur(h, n, KILITLI);
     let top = baslangicYeri(n);
 
     let oncekiYon = 0;
-    for (let hamle = 0; hamle < n * 3; hamle++) {
+    for (let hamle = 0; hamle < (m + n) * 1.5; hamle++) {
       // Topun durdurulabileceği yerleri topla
       const secenekler = [];
       for (const yon of yonleri(n)) {
@@ -163,7 +173,8 @@ const seviyeUret = (() => {
       if (h[yer] === YOL) return acilan;
       const satir = Math.floor(yer / n);
       const sutun = yer % n;
-      const disarda = satir < 1 || sutun < 1 || satir > n - 2 || sutun > n - 2;
+      const disarda =
+        satir < 1 || sutun < 1 || satir > satirSayisi(h, n) - 2 || sutun > n - 2;
       if (!disarda) {
         h[yer] = YOL;
         acilan.push(yer);
@@ -204,8 +215,8 @@ const seviyeUret = (() => {
   // başlangıca dönüp oradan istediği kareye ulaşabilir.
   function topuGezdir(h, n) {
     const ilk = baslangicYeri(n);
-    const gecildi = new Uint8Array(n * n);
-    const sira = new Int16Array(n * n).fill(-1); // duruşun kuyruktaki sırası
+    const gecildi = new Uint8Array(h.length);
+    const sira = new Int16Array(h.length).fill(-1); // duruşun kuyruktaki sırası
     const kuyruk = [ilk];
     const hedefler = []; // hedefler[4 * i + y]: i. duruştan y yönüne kayınca
     gecildi[ilk] = 1;
@@ -253,24 +264,27 @@ const seviyeUret = (() => {
   // Dış kenara bağlı iç duvarlar. Azsa yollar dört kenara ulaşıyor ve
   // duvarlar içeride ada gibi kalıyor demektir.
   function girintiSay(h, n) {
-    const gorulen = new Uint8Array(n * n);
+    const m = satirSayisi(h, n);
+    const gorulen = new Uint8Array(h.length);
     const kuyruk = [];
     const ekle = (yer) => {
       if (h[yer] !== DUVAR || gorulen[yer]) return;
       gorulen[yer] = 1;
       kuyruk.push(yer);
     };
-    for (let i = 1; i < n - 1; i++) {
-      ekle(n + i);
-      ekle((n - 2) * n + i);
-      ekle(i * n + 1);
-      ekle(i * n + n - 2);
+    for (let t = 1; t < n - 1; t++) {
+      ekle(n + t);
+      ekle((m - 2) * n + t);
+    }
+    for (let s = 1; s < m - 1; s++) {
+      ekle(s * n + 1);
+      ekle(s * n + n - 2);
     }
     for (let i = 0; i < kuyruk.length; i++) {
       for (const yon of yonleri(n)) {
         const yer = kuyruk[i] + yon;
         const sutun = yer % n;
-        if (yer > n && yer < n * (n - 1) && sutun > 0 && sutun < n - 1) ekle(yer);
+        if (yer > n && yer < h.length - n && sutun > 0 && sutun < n - 1) ekle(yer);
       }
     }
     return kuyruk.length;
@@ -285,7 +299,7 @@ const seviyeUret = (() => {
     let zikzak = 0;
     let hamle = 0;
     for (const [ileri, yan] of [[1, n], [n, 1]]) {
-      for (let bas = n; bas < n * (n - 1); bas++) {
+      for (let bas = n; bas < h.length - n; bas++) {
         // Koridor burada başlıyor ve en az iki kare mi?
         if (h[bas] !== YOL || h[bas - ileri] === YOL || h[bas + ileri] !== YOL) continue;
 
@@ -312,14 +326,14 @@ const seviyeUret = (() => {
   // Puan sınırı geçtiyse harita zaten kabul edilmeyecektir; o zaman en yavaş
   // adım olan topuGezdir'i atlar.
   function kusurPuani(h, n, hedef, sinir = Infinity) {
-    const ic = (n - 2) ** 2;
+    const ic = icAlan(h, n);
     let yol = 0;
     for (const k of h) if (k === YOL) yol++;
     const { zikzak, hamle } = koridorlariSay(h, n);
     const fazla = (deger, izin) => Math.max(0, deger - izin);
 
     const sekil =
-      fazla(girintiSay(h, n), Math.floor(ic * EN_COK_GIRINTI)) +
+      fazla(girintiSay(h, n), girintiHakki(h, n)) +
       2 * fazla(zikzak, EN_COK_ZIKZAK) +
       2 * fazla(hedef, hamle) +
       fazla(Math.ceil(ic * EN_AZ_DOLULUK), yol);
@@ -336,7 +350,7 @@ const seviyeUret = (() => {
   function yolSil(h, n, rastgele) {
     const ilk = baslangicYeri(n);
     const kapanan = [];
-    const yer = rastgele(n * n);
+    const yer = rastgele(h.length);
     if (h[yer] !== YOL || yer === ilk || yolKomsusu(h, n, yer) !== 2) return kapanan;
 
     const kuyruk = [yer];
@@ -371,7 +385,7 @@ const seviyeUret = (() => {
       let degisen = 0;
       if (secim > 0) degisen += yolSil(h, n, rastgele).length;
       if (secim !== 1) {
-        const yer = rastgele(n * n);
+        const yer = rastgele(h.length);
         if (eski[yer] === YOL && h[yer] === YOL) degisen += yolEkle(h, n, yer, rastgele).length;
       }
       if (degisen === 0) continue;
@@ -388,23 +402,32 @@ const seviyeUret = (() => {
   // --- 4. Üretim ---
 
   return function seviyeUret(no) {
-    const n = boyut(no);
     const rastgele = rastgeleYap(no);
-
-    let hedef = hedefHamle(no);
+    const kenarSec = () => EN_KISA_KENAR + rastgele(EN_UZUN_KENAR - EN_KISA_KENAR + 1);
+    const m = kenarSec(); // satır sayısı
+    const n = kenarSec(); // sütun sayısı
+    let hedef = hedefHamle(no, (m - 2) * (n - 2));
 
     for (;;) {
-      const h = haritaOy(n, rastgele);
+      const h = haritaOy(m, n, rastgele);
       if (!cikmazlariGider(h, n, rastgele)) continue;
       if (!iyilestir(h, n, hedef, rastgele)) {
         hedef -= 0.25; // uygun harita çıkmıyorsa zorluk hedefini azar azar düşür
         continue;
       }
 
-      return {
-        baslangic: { satir: 1, sutun: 1 },
-        harita: Array.from({ length: n }, (_, s) => [...h.slice(s * n, (s + 1) * n)]),
-      };
+      // Haritayı rastgele aynala: kurallar bozulmaz, top farklı köşelerden başlar
+      const harita = Array.from({ length: m }, (_, s) => [...h.slice(s * n, (s + 1) * n)]);
+      const baslangic = { satir: 1, sutun: 1 };
+      if (rastgele(2)) {
+        harita.reverse();
+        baslangic.satir = m - 2;
+      }
+      if (rastgele(2)) {
+        harita.forEach((satir) => satir.reverse());
+        baslangic.sutun = n - 2;
+      }
+      return { baslangic, harita };
     }
   };
 })();
