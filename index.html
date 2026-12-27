@@ -97,6 +97,7 @@
     }
 
     main {
+      overflow: hidden; /* haritanın görünmeyen kenarı sayfayı genişletmesin */
       flex: 1;
       min-width: 0;
       min-height: 0;
@@ -117,24 +118,24 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 10px;
+      gap: 24px;
       margin: 18px 0 0;
       font-size: 13px;
       line-height: 16px;
       letter-spacing: 0.12em;
       font-variant-numeric: tabular-nums;
-      opacity: 0.55;
       pointer-events: none;
     }
 
-    #hedefKaresi {
-      box-sizing: border-box;
-      width: 10px;
-      height: 10px;
-      border: 1px solid var(--boyali);
-      transition: background-color 0.2s;
+    #sayac > span { opacity: 0.55; }
+
+    /* Hedef tutunca yanar */
+    #sayac > #hedef.tuttu {
+      opacity: 1;
+      color: var(--boyali);
+      text-shadow: 0 0 12px var(--boyali);
+      transition: opacity 0.2s, color 0.2s, text-shadow 0.2s;
     }
-    #hedefKaresi.dolu { background-color: var(--boyali); }
   </style>
 </head>
 <body>
@@ -149,11 +150,16 @@
   <main id="alan">
     <div id="tahta">
       <canvas id="oyun"></canvas>
-      <p id="sayac"><span id="hamleler"></span><span id="hedefKaresi"></span></p>
+      <p id="sayac">
+        <span>HAMLE <span id="hamleSayisi"></span></span>
+        <span id="hedef">HEDEF <span id="hedefSayisi"></span></span>
+      </p>
     </div>
   </main>
   <script src="seviyeler.js"></script>
   <script src="uretici.js"></script>
+  <script src="hedefler.js"></script>
+  <script src="cozucu.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

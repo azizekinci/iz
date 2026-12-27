@@ -39,8 +39,6 @@ const RENKLER = {
   topGolgesi: "rgba(0, 0, 0, 0.5)",
 };
 
-// Hamle hedefi, bulunmuş çözümden yüzde kaç fazla olsun?
-const HEDEF_PAYI = 10;
 const SAYAC_ALANI = 44; // haritanın altında sayaca ayrılan yer (piksel)
 
 const IKON_DONUS_SURESI = 450; // yeniden başlat ikonunun bir turu
@@ -79,15 +77,17 @@ const BOYALI = 2; // boyanmış yol
 
 // localStorage'daki adlar
 const KAYIT_ADI = "boyama-oyunu-seviye"; // kalınan level
-const HEDEF_KAYIT_ADI = "boyama-oyunu-hedefler"; // hedefi tutturulan leveller: [3, 7, ...]
+const TUTTURULAN_KAYIT_ADI = "boyama-oyunu-tutturulan"; // hedefi tutturulan leveller: [3, 7, ...]
+const REKOR_KAYIT_ADI = "boyama-oyunu-rekorlar"; // hedeften az hamle: { "312": 29 }
 
 let seviyeNo; // 1'den başlar
-let seviye; // açık levelin ilk hali: { harita, baslangic, cozum }
+let seviye; // açık levelin ilk hali: { harita, baslangic, hedef }
 
 // Oyunun değişen durumu: değerlerini yenidenBaslat() verir
 let harita; // harita[satir][sutun]
 let oyuncu;
 let bitti;
+let hedef; // açık levelin hamle hedefi (oyuncunun rekoru daha iyiyse o)
 let hamleSayisi; // topun gerçekten hareket ettiği hamleler
 let kayma; // süren kaymanın bilgileri, top duruyorsa null
 let siradakiYon; // kayarken basılan son yön, yoksa null
@@ -100,6 +100,7 @@ let oncekiZaman = null;
 // asama: "dalga" (eski level ekranda) veya "harita" (yeni level beliriyor)
 let gecis = null;
 let hazirSeviye = null; // önceden üretilen level: { no, seviye }
+const cozucu = cozucuKur();
 let isci = null; // sonraki leveli arka planda üreten Web Worker
 
 let iz = []; // topun son kaymaları, her biri düz bir şerit (izeEkle)
@@ -149,7 +150,10 @@ function yenidenBaslat() {
 // İlk leveller seviyeler.js'te hazır, sonrasını uretici.js üretir
 function seviyeyiGetir(no) {
   if (hazirSeviye && hazirSeviye.no === no) return hazirSeviye.seviye;
-  return no <= SEVIYELER.length ? SEVIYELER[no - 1] : seviyeUret(no);
+  const s = no <= SEVIYELER.length ? SEVIYELER[no - 1] : seviyeUret(no);
+  // Hedef önceden hesaplandıysa hedefler.js'ten, yoksa hızlı aramadan gelir
+  const hazirHedef = HEDEFLER[no - 1];
+  return { ...s, hedef: hazirHedef ? hazirHedef.cozum.length : cozucu.hizliHedef(s) };
 }
 
 // Tarayıcı localStorage'ı engelliyorsa hata verir; oyun kayıtsız devam eder
@@ -167,30 +171,50 @@ function kayitliSeviye() {
   return 1; // kayıt yok ya da bozuk
 }
 
-// Bulunmuş çözümün biraz fazlası. Tam sayılarla hesaplanır; 1.1 ile çarpmak
-// 10 hamlede 11.000000000000002 verir ve yuvarlayınca 12 olurdu.
-function hedefHamle() {
-  return Math.ceil((seviye.cozum.length * (100 + HEDEF_PAYI)) / 100);
+// localStorage'dan okur; kayıt yoksa ya da bozuksa null döndürür
+function kayitOku(ad) {
+  try {
+    return JSON.parse(localStorage.getItem(ad));
+  } catch {
+    return null;
+  }
 }
 
-function hedefTuttuMu() {
-  return bitti && hamleSayisi <= hedefHamle();
+function kayitYaz(ad, deger) {
+  try {
+    localStorage.setItem(ad, JSON.stringify(deger));
+  } catch {}
 }
 
 // Hedefi tutturulan level numaraları
 function tutturulanLeveller() {
-  try {
-    const liste = JSON.parse(localStorage.getItem(HEDEF_KAYIT_ADI));
-    if (Array.isArray(liste)) return new Set(liste);
-  } catch {}
-  return new Set(); // kayıt yok ya da bozuk
+  const liste = kayitOku(TUTTURULAN_KAYIT_ADI);
+  return new Set(Array.isArray(liste) ? liste : []);
 }
 
-function hedefiKaydet(no) {
-  const leveller = tutturulanLeveller().add(no);
-  try {
-    localStorage.setItem(HEDEF_KAYIT_ADI, JSON.stringify([...leveller]));
-  } catch {}
+// Oyuncunun hedefi geçtiği leveller: { levelNo: hamle }
+function rekorlar() {
+  const kayit = kayitOku(REKOR_KAYIT_ADI);
+  return kayit && typeof kayit === "object" && !Array.isArray(kayit) ? kayit : {};
+}
+
+function hedefiBul(no) {
+  const rekor = rekorlar()[no];
+  return Number.isInteger(rekor) && rekor > 0 ? Math.min(rekor, seviye.hedef) : seviye.hedef;
+}
+
+function hedefTuttuMu() {
+  return bitti && hamleSayisi <= hedef;
+}
+
+// Level bitince: tutturulduysa kaydet, daha az hamleyse yeni hedef o olsun
+function hedefiDegerlendir() {
+  if (!hedefTuttuMu()) return;
+  kayitYaz(TUTTURULAN_KAYIT_ADI, [...tutturulanLeveller().add(seviyeNo)]);
+  if (hamleSayisi < hedef) {
+    hedef = hamleSayisi;
+    kayitYaz(REKOR_KAYIT_ADI, { ...rekorlar(), [seviyeNo]: hedef });
+  }
 }
 
 function kazandiMi() {
@@ -476,10 +500,9 @@ function ciz() {
 }
 
 function sayaciYaz() {
-  const yazi = document.getElementById("hamleler");
-  const metin = `${hamleSayisi} / ${hedefHamle()}`;
-  if (yazi.textContent !== metin) yazi.textContent = metin;
-  document.getElementById("hedefKaresi").classList.toggle("dolu", hedefTuttuMu());
+  document.getElementById("hamleSayisi").textContent = hamleSayisi;
+  document.getElementById("hedefSayisi").textContent = hedef;
+  document.getElementById("hedef").classList.toggle("tuttu", hedefTuttuMu());
 }
 
 // --- Efektler: iz, toz, dalga ---
@@ -578,7 +601,7 @@ function animasyonKaresi(zaman) {
     if (carpma) carpmaHissiVer(carpma);
   }
   if (bitti && !gecis) {
-    if (hedefTuttuMu()) hedefiKaydet(seviyeNo);
+    hedefiDegerlendir();
     dalgayiBaslat(zaman);
     gecisiBaslat();
   }
@@ -629,12 +652,18 @@ function gecisiBaslat() {
 
 // Sonraki leveli üreten işçi (Web Worker): ayrı bir iş parçacığında çalışır,
 // bu yüzden oyunu dondurmaz. Dosyadan açılan sayfada işçi ayrı bir dosyadan
-// yüklenemez; kodunu ureticiKur fonksiyonunun metninden oluşturuyoruz.
+// yüklenemez; kodunu ureticiKur ve cozucuKur fonksiyonlarının metninden
+// oluşturuyoruz. Hedefi önceden hesaplanmamış levellerin hedefini de bulur.
 function isciyiKur() {
   try {
     const kod = `
       const uret = (${ureticiKur})();
-      onmessage = ({ data: no }) => postMessage({ no, seviye: uret(no) });
+      const cozucu = (${cozucuKur})();
+      onmessage = ({ data: { no, hazirHedef } }) => {
+        const seviye = uret(no);
+        seviye.hedef = hazirHedef || cozucu.hizliHedef(seviye);
+        postMessage({ no, seviye });
+      };
     `;
     isci = new Worker(URL.createObjectURL(new Blob([kod])));
     isci.onmessage = ({ data }) => {
@@ -647,7 +676,9 @@ function isciyiKur() {
 }
 
 function arkadaHazirla(no) {
-  if (isci && no > SEVIYELER.length) isci.postMessage(no);
+  if (!isci || no <= SEVIYELER.length) return;
+  const hazirHedef = HEDEFLER[no - 1];
+  isci.postMessage({ no, hazirHedef: hazirHedef && hazirHedef.cozum.length });
 }
 
 function siradakiniHazirla() {
@@ -760,6 +791,7 @@ function seviyeyiAc(no) {
   animasyonuDurdur();
   seviyeNo = no;
   seviye = seviyeyiGetir(no);
+  hedef = hedefiBul(no);
   seviyeyiKaydet(no);
   temayiUygula(no);
   yenidenBaslat();

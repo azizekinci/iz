@@ -10,6 +10,7 @@ const vm = require("vm");
 const oku = (ad) => fs.readFileSync(path.join(__dirname, ad), "utf8");
 const seviyeler = vm.runInThisContext(oku("seviyeler.js") + "\n;SEVIYELER;");
 const seviyeUret = vm.runInThisContext(oku("uretici.js") + "\n;seviyeUret;");
+const hedefler = vm.runInThisContext(oku("hedefler.js") + "\n;HEDEFLER;");
 const seviyeGetir = (no) => (no <= seviyeler.length ? seviyeler[no - 1] : seviyeUret(no));
 
 const ILK = Number(process.argv[2] || 1);
@@ -43,7 +44,7 @@ function gez(harita, ilk) {
   return kuyruk;
 }
 
-// Level'in kendi çözümünü oynar; oyundaki hamle hedefi bundan hesaplanır.
+// Bir çözümü (hedefler.js'teki ya da üreticininki) kare kare oynar.
 // Her hamlede top gerçekten hareket etmeli ve sonunda bütün yollar boyanmalı.
 const OKLAR = { "↑": [-1, 0], "↓": [1, 0], "←": [0, -1], "→": [0, 1] };
 function cozumTutuyor(harita, ilk, yolSayisi, cozum) {
@@ -88,7 +89,7 @@ function oyna(harita, ilk, yolSayisi) {
   return hamleSayisi;
 }
 
-function denetle({ harita, baslangic, cozum }) {
+function denetle({ harita, baslangic }, cozum) {
   const m = harita.length; // satır sayısı
   const n = harita[0].length; // sütun sayısı
   const ilk = [baslangic.satir, baslangic.sutun];
@@ -136,7 +137,7 @@ function denetle({ harita, baslangic, cozum }) {
   if (kapsanan.size !== yollar.length) sorunlar.push(`${yollar.length - kapsanan.size} kare boyanamaz`);
 
   if (!cozum || !cozumTutuyor(harita, ilk, yollar.length, cozum)) {
-    sorunlar.push("hedefin dayandığı çözüm leveli bitirmiyor");
+    sorunlar.push("hedefin çözümü leveli bitirmiyor (node hedef-hesapla.js ile yenile)");
   }
 
   const hamle = oyna(harita, ilk, yollar.length);
@@ -153,7 +154,8 @@ const boyutlar = new Set(); // görülen boyutlar, "9x13" gibi
 let kareOlmayan = 0;
 let hataSayisi = 0;
 let toplamCikmaz = 0;
-let tutanHedef = 0; // çözümü hedefin içinde kalan level sayısı
+let kesinHedef = 0; // hedefi çözümüyle doğrulanan leveller: en az hamle olduğu kanıtlı
+let bulunanHedef = 0; // ... kanıtlanamamış, en iyi bulunan
 const uretilenler = []; // zorluk tablosu için: { no, zorluk, hedef, nefes }
 
 for (let no = ILK; no <= SON; no++) {
@@ -161,7 +163,8 @@ for (let no = ILK; no <= SON; no++) {
   const seviye = seviyeGetir(no);
   const sure = performance.now() - t0;
 
-  const { sorunlar, cikmaz, hamle, doluluk } = denetle(seviye);
+  const hedef = hedefler[no - 1];
+  const { sorunlar, cikmaz, hamle, doluluk } = denetle(seviye, hedef ? hedef.cozum : seviye.cozum);
   toplamCikmaz += cikmaz;
   const metin = JSON.stringify(seviye.harita);
   if (JSON.stringify(seviyeGetir(no).harita) !== metin) sorunlar.push("ikinci üretim farklı");
@@ -169,16 +172,14 @@ for (let no = ILK; no <= SON; no++) {
   if (gorulen.has(metin)) console.log(`NOT    Seviye ${no}: ${gorulen.get(metin)}. level ile aynı harita`);
   gorulen.set(metin, no);
 
-  // Oyundaki hedef (game.js, hedefHamle): çözüm + %10, yukarı yuvarlanmış
-  const hamleHedefi = Math.ceil((seviye.cozum.length * 110) / 100);
-  if (seviye.cozum.length <= hamleHedefi && sorunlar.length === 0) tutanHedef++;
+  if (hedef && sorunlar.length === 0) hedef.kesin ? kesinHedef++ : bulunanHedef++;
 
   if (no > seviyeler.length) {
-    const { istenenZorluk: hedef, nefes } = seviye;
+    const { istenenZorluk, nefes } = seviye;
     const zorluk = seviye.cozum.length;
     const onceki = uretilenler[uretilenler.length - 1];
     if (nefes && onceki && onceki.nefes) sorunlar.push("iki nefes leveli art arda");
-    uretilenler.push({ no, zorluk, hedef, nefes });
+    uretilenler.push({ no, zorluk, hedef: istenenZorluk, nefes });
   }
 
   if (sorunlar.length > 0) {
@@ -234,7 +235,7 @@ if (satirlar.length > 0) {
 
 const toplam = SON - ILK + 1;
 console.log(`${boyutlar.size} farklı boyut, ${kareOlmayan} level kare değil.`);
-console.log(`Hedefi gerçek bir çözümle tutturulan: ${tutanHedef}/${toplam}`);
+console.log(`Hedefi gerçek hamlelerle tutturulan: ${kesinHedef + bulunanHedef}/${toplam} (${kesinHedef} kesin en az, ${bulunanHedef} en iyi bulunan)`);
 console.log(`Çıkmaz yol: ${toplamCikmaz}`);
 console.log(`${toplam - hataSayisi}/${toplam} level geçti.`);
 process.exitCode = hataSayisi === 0 ? 0 : 1;
