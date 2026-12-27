@@ -9,6 +9,8 @@ function cozucuKur() {
   const OKLAR = ["↑", "↓", "←", "→"];
   const YONLER = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   const HIZLI_GENISLIK = 300; // oyundaki aramanın genişliği
+  const EN_COK_HAMLE = 150; // aramanın vazgeçeceği uzunluk
+  const KALAN_AGIRLIGI = 0.45; // puanda her karşılanmamış isteğin bedeli
 
   // --- Hazırlık: haritayı küçük bir probleme çevir ---
   //
@@ -56,16 +58,16 @@ function cozucuKur() {
     const R = istekler.length;
     const D = duruslar.length;
 
-    // Karşılanan istekler 31'er bitlik üç sayıda tutulur (en çok 93 istek)
-    const altMaske = new Int32Array(4 * D);
-    const ortaMaske = new Int32Array(4 * D);
-    const ustMaske = new Int32Array(4 * D);
+    // Karşılanan istekler bit olarak tutulur, 31 istek bir sayıya sığar.
+    // S sayı gerekir; e kaymasının karşıladıkları maske[e * S] ile başlar.
+    const S = Math.max(1, Math.ceil(R / 31));
+    const maske = new Int32Array(4 * D * S);
+    const hepsi = new Int32Array(S);
     istekler.forEach((kaymalar, r) => {
-      for (const e of kaymalar) {
-        if (r < 31) altMaske[e] |= 1 << r;
-        else if (r < 62) ortaMaske[e] |= 1 << (r - 31);
-        else ustMaske[e] |= 1 << (r - 62);
-      }
+      const sayi = Math.floor(r / 31);
+      const bit = 1 << r % 31;
+      hepsi[sayi] |= bit;
+      for (const e of kaymalar) maske[e * S + sayi] |= bit;
     });
 
     // uzaklik[a * D + b]: a duruşundan b duruşuna en az hamle
@@ -105,13 +107,7 @@ function cozucuKur() {
       }
     }
 
-    const p = { D, R, varis, altMaske, ortaMaske, ustMaske, durustan, aralik };
-    const dolu = (adet) => (adet >= 31 ? 0x7fffffff : adet > 0 ? (1 << adet) - 1 : 0);
-    p.altHepsi = dolu(R);
-    p.ortaHepsi = dolu(R - 31);
-    p.ustHepsi = dolu(R - 62);
-    if (R > 93) throw new Error("çok fazla istek: " + R);
-    return p;
+    return { D, R, S, varis, maske, hepsi, durustan, aralik };
   }
 
   // --- Tahmin: buradan sonra yaklaşık kaç hamle gerekir? ---
@@ -119,11 +115,12 @@ function cozucuKur() {
   // Kalan istekler uzaklıklarına göre en ucuz ağaçla birbirine bağlanır
   // (minimum spanning tree, Prim algoritması). Birbirinden uzak istekler
   // bırakan durumlar böylece kötü puan alır.
-  function agacMaliyeti(p, alt, orta, ust) {
+  // tamam: karşılanan isteklerin bitleri (S sayı)
+  function agacMaliyeti(p, tamam) {
     const { R, aralik } = p;
     const kalan = [];
     for (let r = 0; r < R; r++) {
-      if (!tamamMi(r, alt, orta, ust)) kalan.push(r);
+      if (!tamamMi(r, tamam)) kalan.push(r);
     }
     const enYakin = new Float64Array(kalan.length).fill(Infinity);
     let toplam = 0;
@@ -145,77 +142,87 @@ function cozucuKur() {
     return toplam;
   }
 
+  // Kaç istek kaldı? Tek başına ağaç yetmez: geniş alanlarda birbirine yakın
+  // çok istek kalır, ağaç onları ucuz sanır.
+  function kalanSayisi(p, tamam) {
+    let sayi = 0;
+    for (let r = 0; r < p.R; r++) if (!tamamMi(r, tamam)) sayi++;
+    return sayi;
+  }
+
   // Topun durduğu yerden en yakın isteğe
-  function ilkAdim(p, durus, alt, orta, ust) {
+  function ilkAdim(p, durus, tamam) {
     let enAz = Infinity;
     for (let r = 0; r < p.R; r++) {
-      if (tamamMi(r, alt, orta, ust)) continue;
+      if (tamamMi(r, tamam)) continue;
       enAz = Math.min(enAz, p.durustan[durus * p.R + r]);
     }
     return enAz;
   }
 
-  function tamamMi(r, alt, orta, ust) {
-    return ((r < 31 ? alt : r < 62 ? orta : ust) >> (r % 31)) & 1;
+  function tamamMi(r, tamam) {
+    return (tamam[Math.floor(r / 31)] >> r % 31) & 1;
   }
 
-  function bittiMi(p, alt, orta, ust) {
-    return alt === p.altHepsi && orta === p.ortaHepsi && ust === p.ustHepsi;
+  function bittiMi(p, tamam) {
+    for (let i = 0; i < p.S; i++) if (tamam[i] !== p.hepsi[i]) return false;
+    return true;
   }
 
   // --- Durum deposu: (duruş, karşılanan istekler) ikilileri, tekrar etmeden ---
 
-  function depoKur(kapasite) {
+  // k. durumun istekleri istek[k * S] ile başlar
+  function depoKur(kapasite, S) {
     let boy = 1;
     while (boy < 2 * kapasite) boy *= 2;
     return {
       kapasite,
+      S,
       adet: 0,
       tablo: new Int32Array(boy).fill(-1),
       durus: new Int32Array(kapasite),
-      alt: new Int32Array(kapasite),
-      orta: new Int32Array(kapasite),
-      ust: new Int32Array(kapasite),
+      istek: new Int32Array(kapasite * S),
       onceki: new Int32Array(kapasite),
       yon: new Int8Array(kapasite),
     };
   }
 
   // Sayılardan dağınık bir tablo adresi üretir (hash)
-  function karistir(a, b, c, d) {
-    let h = Math.imul(a, 0x9e3779b1);
-    h = Math.imul(h ^ (h >>> 15) ^ b, 0x85ebca6b);
-    h = Math.imul(h ^ (h >>> 13) ^ c, 0xc2b2ae35);
-    h = Math.imul(h ^ (h >>> 16) ^ d, 0x2c1b3c6d);
-    return h ^ (h >>> 15);
+  function karistir(durus, tamam, S) {
+    let h = Math.imul(durus + 1, 0x9e3779b1);
+    for (let i = 0; i < S; i++) {
+      h = Math.imul(h ^ (h >>> 15) ^ tamam[i], 0x85ebca6b);
+      h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    }
+    return h ^ (h >>> 16);
   }
 
   // Yeni durumun sırasını döndürür; daha önce görüldüyse -1
-  function depoyaEkle(depo, durus, alt, orta, ust, onceki, yon) {
-    const h = karistir(alt, orta, ust, durus);
+  function depoyaEkle(depo, durus, tamam, onceki, yon) {
+    const { S, istek } = depo;
     const son = depo.tablo.length - 1;
-    for (let i = h & son; ; i = (i + 1) & son) {
+    for (let i = karistir(durus, tamam, S) & son; ; i = (i + 1) & son) {
       const k = depo.tablo[i];
       if (k === -1) {
         const yeni = depo.adet++;
         depo.tablo[i] = yeni;
         depo.durus[yeni] = durus;
-        depo.alt[yeni] = alt;
-        depo.orta[yeni] = orta;
-        depo.ust[yeni] = ust;
+        for (let j = 0; j < S; j++) istek[yeni * S + j] = tamam[j];
         depo.onceki[yeni] = onceki;
         depo.yon[yeni] = yon;
         return yeni;
       }
-      if (
-        depo.durus[k] === durus &&
-        depo.alt[k] === alt &&
-        depo.orta[k] === orta &&
-        depo.ust[k] === ust
-      ) {
-        return -1;
-      }
+      if (depo.durus[k] !== durus) continue;
+      let ayni = true;
+      for (let j = 0; j < S && ayni; j++) ayni = istek[k * S + j] === tamam[j];
+      if (ayni) return -1;
     }
+  }
+
+  // k durumundan e kaymasını yapınca karşılanmış olacak istekleri tamam'a yazar
+  function ilerlet(p, depo, k, e, tamam) {
+    const { S, maske } = p;
+    for (let i = 0; i < S; i++) tamam[i] = depo.istek[k * S + i] | maske[e * S + i];
   }
 
   function cozumuYaz(depo, k) {
@@ -229,9 +236,11 @@ function cozucuKur() {
   // Her hamlede bütün durumları ilerletir ama yalnızca en umutlu "genislik"
   // tanesini tutar. Genişlik arttıkça sonuç iyileşir, süre uzar.
   // Çözümü ("↓→↑" gibi), bulamazsa null döndürür.
-  function isinArama(p, genislik) {
-    const depo = depoKur(genislik * 4 * 90);
-    let katman = [depoyaEkle(depo, 0, 0, 0, 0, -1, 0)];
+  function isinArama(p, genislik, kalanAgirligi = KALAN_AGIRLIGI) {
+    const depo = depoKur(genislik * 4 * EN_COK_HAMLE, p.S);
+    const tamam = new Int32Array(p.S);
+    let katman = [depoyaEkle(depo, 0, tamam, -1, 0)];
+    if (bittiMi(p, tamam)) return "";
     while (katman.length > 0) {
       const adaylar = [];
       for (const k of katman) {
@@ -239,14 +248,15 @@ function cozucuKur() {
           const e = 4 * depo.durus[k] + y;
           const varis = p.varis[e];
           if (varis === depo.durus[k]) continue;
-          const alt = depo.alt[k] | p.altMaske[e];
-          const orta = depo.orta[k] | p.ortaMaske[e];
-          const ust = depo.ust[k] | p.ustMaske[e];
+          ilerlet(p, depo, k, e, tamam);
           if (depo.adet >= depo.kapasite) return null;
-          const yeni = depoyaEkle(depo, varis, alt, orta, ust, k, y);
+          const yeni = depoyaEkle(depo, varis, tamam, k, y);
           if (yeni === -1) continue;
-          if (bittiMi(p, alt, orta, ust)) return cozumuYaz(depo, yeni);
-          const puan = agacMaliyeti(p, alt, orta, ust) + ilkAdim(p, varis, alt, orta, ust);
+          if (bittiMi(p, tamam)) return cozumuYaz(depo, yeni);
+          const puan =
+            agacMaliyeti(p, tamam) +
+            ilkAdim(p, varis, tamam) +
+            kalanAgirligi * kalanSayisi(p, tamam);
           adaylar.push({ yeni, puan });
         }
       }
@@ -261,12 +271,13 @@ function cozucuKur() {
   // Bilinen çözümden kısa bir çözüm var mı? Bütün durumları hamle hamle gezer
   // (BFS); bu yüzden ilk bulduğu çözüm en kısasıdır. Bir hamle kısasına kadar
   // hiçbir şey çıkmazsa bilinen çözümün en kısa olduğu kanıtlanmış olur.
-  // Süre (ms) veya durum sınırı (1 milyon durum yaklaşık 35 MB) yetmezse kesin
+  // Süre (ms) veya durum sınırı (1 milyon durum yaklaşık 40 MB) yetmezse kesin
   // false döner.
   function kesinArama(p, bilinen, sure, durumSiniri) {
     const bitis = Date.now() + sure;
-    const depo = depoKur(durumSiniri);
-    depoyaEkle(depo, 0, 0, 0, 0, -1, 0);
+    const depo = depoKur(durumSiniri, p.S);
+    const tamam = new Int32Array(p.S);
+    depoyaEkle(depo, 0, tamam, -1, 0);
     let bas = 0; // bu hamleden önce ulaşılan durumların ilki
     for (let hamle = 1; hamle < bilinen.length; hamle++) {
       const son = depo.adet;
@@ -277,11 +288,9 @@ function cozucuKur() {
           const e = 4 * depo.durus[k] + y;
           const varis = p.varis[e];
           if (varis === depo.durus[k]) continue;
-          const alt = depo.alt[k] | p.altMaske[e];
-          const orta = depo.orta[k] | p.ortaMaske[e];
-          const ust = depo.ust[k] | p.ustMaske[e];
-          const yeni = depoyaEkle(depo, varis, alt, orta, ust, k, y);
-          if (yeni !== -1 && bittiMi(p, alt, orta, ust)) {
+          ilerlet(p, depo, k, e, tamam);
+          const yeni = depoyaEkle(depo, varis, tamam, k, y);
+          if (yeni !== -1 && bittiMi(p, tamam)) {
             return { cozum: cozumuYaz(depo, yeni), kesin: true };
           }
         }

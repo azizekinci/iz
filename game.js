@@ -101,11 +101,13 @@ const BOS = 0;    // boyanmamış yol
 const DUVAR = 1;
 const BOYALI = 2; // boyanmış yol
 
-// localStorage'daki adlar
+// localStorage'daki adlar. Haritalar değişince eski rekorlar yenileriyle
+// karışmasın diye haritaya bağlı üç kaydın adı da değişir (-2).
 const KAYIT_ADI = "boyama-oyunu-seviye"; // kalınan level
-const TUTTURULAN_KAYIT_ADI = "boyama-oyunu-tutturulan"; // hedefi tutturulan leveller: [3, 7, ...]
-const IPUCU_KAYIT_ADI = "boyama-oyunu-ipucu"; // ipucu hakkı kullanılan son level
-const REKOR_KAYIT_ADI = "boyama-oyunu-rekorlar"; // hedeften az hamle: { "312": 29 }
+const TUTTURULAN_KAYIT_ADI = "boyama-oyunu-tutturulan-2"; // hedefi tutturulan leveller: [3, 7, ...]
+const IPUCU_KAYIT_ADI = "boyama-oyunu-ipucu-2"; // ipucu hakkı kullanılan son level
+const REKOR_KAYIT_ADI = "boyama-oyunu-rekorlar-2"; // hedeften az hamle: { "312": 29 }
+const ESKI_KAYITLAR = ["boyama-oyunu-tutturulan", "boyama-oyunu-ipucu", "boyama-oyunu-rekorlar"];
 
 let seviyeNo; // 1'den başlar
 let seviye; // açık levelin ilk hali: { harita, baslangic, hedef }
@@ -235,6 +237,12 @@ function kayitYaz(ad, deger) {
 }
 
 // Hedefi tutturulan level numaraları
+function kayitlariSil(adlar) {
+  try {
+    for (const ad of adlar) localStorage.removeItem(ad);
+  } catch {}
+}
+
 function tutturulanLeveller() {
   const liste = kayitOku(TUTTURULAN_KAYIT_ADI);
   return new Set(Array.isArray(liste) ? liste : []);
@@ -1126,11 +1134,7 @@ function oyunuDurdur() {
 
 // Bütün kayıtları siler ve 1. leveli açar
 function ilerlemeyiSil() {
-  for (const ad of [KAYIT_ADI, TUTTURULAN_KAYIT_ADI, IPUCU_KAYIT_ADI, REKOR_KAYIT_ADI]) {
-    try {
-      localStorage.removeItem(ad);
-    } catch {}
-  }
+  kayitlariSil([KAYIT_ADI, TUTTURULAN_KAYIT_ADI, IPUCU_KAYIT_ADI, REKOR_KAYIT_ADI]);
   ipucuKullanilan = null;
   seviyeyiAc(1);
 }
@@ -1322,6 +1326,7 @@ cssRenkleri(RENKLER);
 
 // Oyunu kalınan levelden başlat
 isciyiKur();
+kayitlariSil(ESKI_KAYITLAR);
 ipucuKullanilan = kayitOku(IPUCU_KAYIT_ADI);
 seviyeyiAc(kayitliSeviye());
 girisiAc();

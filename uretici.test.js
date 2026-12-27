@@ -11,6 +11,7 @@ const oku = (ad) => fs.readFileSync(path.join(__dirname, ad), "utf8");
 const seviyeler = vm.runInThisContext(oku("seviyeler.js") + "\n;SEVIYELER;");
 const seviyeUret = vm.runInThisContext(oku("uretici.js") + "\n;seviyeUret;");
 const hedefler = vm.runInThisContext(oku("hedefler.js") + "\n;HEDEFLER;");
+const cozucu = vm.runInThisContext(oku("cozucu.js") + "\n;cozucuKur();");
 const seviyeGetir = (no) => (no <= seviyeler.length ? seviyeler[no - 1] : seviyeUret(no));
 
 const ILK = Number(process.argv[2] || 1);
@@ -89,14 +90,38 @@ function oyna(harita, ilk, yolSayisi) {
   return hamleSayisi;
 }
 
-function denetle({ harita, baslangic }, cozum) {
+// Level başka yollardan da bitirilebiliyor mu? İlk iki hamlesi farklı kaç
+// çözüm, en iyi çözümden en çok 3 hamle uzun?
+function farkliYollar(harita, ilk, enIyi, genislik) {
+  const acilislar = new Set();
+  for (const y1 of YONLER) {
+    const birinci = kaydir(harita, ilk, y1);
+    for (const y2 of YONLER) {
+      const ikinci = kaydir(harita, birinci.yer, y2);
+      if (!birinci.gecilen.length || !ikinci.gecilen.length) continue;
+      const kopya = harita.map((satir) => [...satir]);
+      for (const k of [ilk.join(), ...birinci.gecilen, ...ikinci.gecilen]) {
+        const [s, t] = k.split(",");
+        kopya[s][t] = 2; // boyalı
+      }
+      const [satir, sutun] = ikinci.yer;
+      const p = cozucu.hazirla({ harita: kopya, baslangic: { satir, sutun } });
+      const cozum = cozucu.isinArama(p, genislik);
+      if (cozum !== null && cozum.length + 2 <= enIyi + 3) acilislar.add(y1.join() + " " + y2.join());
+    }
+  }
+  return acilislar.size;
+}
+
+function denetle({ harita, baslangic }, cozum, uretilen) {
   const m = harita.length; // satır sayısı
   const n = harita[0].length; // sütun sayısı
   const ilk = [baslangic.satir, baslangic.sutun];
   const sorunlar = [];
   const bitir = (sorun) => ({ sorunlar: [...sorunlar, sorun], cikmaz: 0, hamle: null });
 
-  const boyutUygun = [m, n].every((k) => k >= 8 && k <= 15);
+  // Dış duvarlar dahil; nefes levelleri biraz küçük olabilir
+  const boyutUygun = uretilen ? m >= 13 && m <= 19 && n >= 11 && n <= 15 : m <= 19 && n <= 15;
   if (!boyutUygun || harita.some((satir) => satir.length !== n)) return bitir("boyut yanlış");
   if (harita.flat().some((k) => k !== 0 && k !== 1)) return bitir("0 ve 1 dışında değer");
   const kenarKapali =
@@ -122,12 +147,29 @@ function denetle({ harita, baslangic }, cozum) {
   ];
   if (kenarlar.includes(false)) sorunlar.push("dört kenara ulaşmıyor");
 
+  const doluluk = yollar.length / ((m - 2) * (n - 2));
+  if (doluluk < 0.6 || doluluk > 0.72) sorunlar.push(`yol oranı ${doluluk.toFixed(2)}`);
+  const acikYon = (yer) => YONLER.filter((y) => kaydir(harita, yer, y).gecilen.length > 0).length;
+  if (acikYon(ilk) < 2) sorunlar.push("başlangıçta tek yön açık");
+
   // a) Her duruştan başlangıca dönülebiliyor mu?
   const duruslar = gez(harita, ilk);
   const sikisan = duruslar.filter(
     (d) => !gez(harita, d.yer).some((x) => x.yer.join() === ilk.join())
   ).length;
   if (sikisan > 0) sorunlar.push(`${sikisan} noktada sıkışılıyor`);
+
+  // Varışların kaçında geri dönmek dışında en az 2 yön açık?
+  let varis = 0;
+  let secimli = 0;
+  for (const d of duruslar) {
+    for (const [ds, dt] of YONLER) {
+      const { yer, gecilen } = kaydir(harita, d.yer, [ds, dt]);
+      if (gecilen.length === 0) continue;
+      varis++;
+      if (acikYon(yer) - 1 >= 2) secimli++;
+    }
+  }
 
   // b) Kaymalar bütün yolları kapsıyor mu?
   const kapsanan = new Set([ilk.join()]);
@@ -143,7 +185,11 @@ function denetle({ harita, baslangic }, cozum) {
   const hamle = oyna(harita, ilk, yollar.length);
   if (hamle === null) sorunlar.push("oynayınca bitmiyor");
 
-  return { sorunlar, cikmaz, hamle, doluluk: yollar.length / ((m - 2) * (n - 2)) };
+  let farkli = cozum ? farkliYollar(harita, ilk, cozum.length, 100) : 0;
+  // Dar arama uzun çözüm bulmuş olabilir; kaldı demeden önce geniş aramayla bak
+  if (cozum && farkli < 2) farkli = farkliYollar(harita, ilk, cozum.length, 1500);
+  if (uretilen && farkli < 2) sorunlar.push("tek açılıştan bitiyor");
+  return { sorunlar, cikmaz, hamle, doluluk, secim: secimli / varis, farkli };
 }
 
 // --- Çalıştır ---
@@ -164,7 +210,11 @@ for (let no = ILK; no <= SON; no++) {
   const sure = performance.now() - t0;
 
   const hedef = hedefler[no - 1];
-  const { sorunlar, cikmaz, hamle, doluluk } = denetle(seviye, hedef ? hedef.cozum : seviye.cozum);
+  const { sorunlar, cikmaz, hamle, doluluk, secim, farkli } = denetle(
+    seviye,
+    hedef ? hedef.cozum : seviye.cozum,
+    no > seviyeler.length
+  );
   toplamCikmaz += cikmaz;
   const metin = JSON.stringify(seviye.harita);
   if (JSON.stringify(seviyeGetir(no).harita) !== metin) sorunlar.push("ikinci üretim farklı");
@@ -192,9 +242,9 @@ for (let no = ILK; no <= SON; no++) {
   if (m !== n) kareOlmayan++;
   const alan = m * n;
   const ad =
-    no <= seviyeler.length ? "hazır (1-5)" : alan < 110 ? "küçük" : alan < 160 ? "orta" : "büyük";
+    no <= seviyeler.length ? "hazır (1-5)" : alan < 180 ? "küçük" : alan < 220 ? "orta" : "büyük";
   if (!gruplar.has(ad)) gruplar.set(ad, []);
-  gruplar.get(ad).push({ no, sure, hamle, doluluk });
+  gruplar.get(ad).push({ no, sure, hamle, doluluk, secim, farkli });
 }
 
 const ortalama = (dizi) => dizi.reduce((a, b) => a + b, 0) / dizi.length;
@@ -205,6 +255,8 @@ console.table(
     "ort. üretim (ms)": Math.round(ortalama(l.map((x) => x.sure))),
     "en uzun (ms)": Math.round(Math.max(...l.map((x) => x.sure))),
     doluluk: `%${Math.round(100 * ortalama(l.map((x) => x.doluluk)))}`,
+    "seçimli varış": `%${Math.round(100 * ortalama(l.map((x) => x.secim)))}`,
+    "farklı açılış": Number(ortalama(l.map((x) => x.farkli)).toFixed(1)),
     "testin hamlesi (ort.)": Math.round(ortalama(l.map((x) => x.hamle))),
   }))
 );
