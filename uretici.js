@@ -464,7 +464,8 @@ function ureticiKur() {
   // Tam en kısa çözüm büyük haritada çok yavaş bulunur. Bunun yerine leveli
   // biraz rastgele davranan, aceleci bir oyuncuya defalarca çözdürüp en iyi
   // sonucu alırız. Gerçek en kısa çözüme çok yakın çıkar.
-  function zorlukTahmini(h, n, rastgele) {
+  // Bulduğu çözümü döndürür: her hamle için yonleri(n) içindeki sıra.
+  function leveliCoz(h, n, rastgele) {
     // Bütün duruşlar ve kaymalar. e = 4 * duruş + yön
     const duruslar = [baslangicYeri(n)];
     const sira = new Int16Array(h.length).fill(-1);
@@ -501,7 +502,7 @@ function ureticiKur() {
     let yolSayisi = 0;
     for (const k of h) if (k === YOL) yolSayisi++;
 
-    let enIyi = Infinity;
+    let enIyi = null;
     for (let deneme = 0; deneme < COZME_DENEMESI; deneme++) {
       const boyali = new Uint8Array(h.length);
       let kalan = yolSayisi;
@@ -513,8 +514,8 @@ function ureticiKur() {
       boya(duruslar[0]);
 
       let top = 0;
-      let hamle = 0;
-      while (kalan > 0 && hamle < enIyi) {
+      const cozum = [];
+      while (kalan > 0 && (!enIyi || cozum.length < enIyi.length)) {
         // Yeni kare boyayan kaymalar içinden en kazançlısını seç
         let secilen = -1;
         let enDeger = 0;
@@ -532,17 +533,18 @@ function ureticiKur() {
 
         // O kaymanın başladığı duruşa en kısa yoldan git, sonra kay
         const varis = secilen >> 2;
-        hamle += uzaklik[top][varis] + 1;
         while (top !== varis) {
           let e = 4 * top;
           while (uzaklik[hedefler[e]][varis] !== uzaklik[top][varis] - 1) e++;
           gecilenler[e].forEach(boya);
           top = hedefler[e];
+          cozum.push(e % 4);
         }
         gecilenler[secilen].forEach(boya);
         top = hedefler[secilen];
+        cozum.push(secilen % 4);
       }
-      if (kalan === 0 && hamle < enIyi) enIyi = hamle;
+      if (kalan === 0 && (!enIyi || cozum.length < enIyi.length)) enIyi = cozum;
     }
     return enIyi;
   }
@@ -557,26 +559,35 @@ function ureticiKur() {
     for (let i = 0; i < ADAY_SAYISI; i++) {
       const { m, n, oran } = boyutSec(hedef, rastgele);
       const h = adayUret(m, n, oran, rastgele);
-      const zorluk = zorlukTahmini(h, n, rastgele);
-      const fark = Math.abs(zorluk - hedef);
-      if (!secilen || fark < secilen.fark) secilen = { h, m, n, zorluk, fark };
+      const cozum = leveliCoz(h, n, rastgele);
+      const fark = Math.abs(cozum.length - hedef);
+      if (!secilen || fark < secilen.fark) secilen = { h, m, n, cozum, fark };
       if (fark <= 0.5) break; // daha yakını olamaz
     }
 
-    const { h, m, n, zorluk } = secilen;
+    const { h, m, n, cozum } = secilen;
+    const oklar = ["↑", "↓", "←", "→"]; // yonleri(n) ile aynı sırada
     // Haritayı rastgele aynala: kurallar bozulmaz, top farklı köşelerden başlar
     const harita = Array.from({ length: m }, (_, s) => [...h.slice(s * n, (s + 1) * n)]);
     const baslangic = { satir: 1, sutun: 1 };
     if (rastgele(2)) {
       harita.reverse();
+      [oklar[0], oklar[1]] = [oklar[1], oklar[0]]; // çözüm de aynalanır
       baslangic.satir = m - 2;
     }
     if (rastgele(2)) {
       harita.forEach((satir) => satir.reverse());
+      [oklar[2], oklar[3]] = [oklar[3], oklar[2]];
       baslangic.sutun = n - 2;
     }
-    // Son üçü oyunda kullanılmaz; uretici.test.js zorluk tablosu için okur
-    return { baslangic, harita, zorluk, hedef, nefes: nefesMi(no) };
+    return {
+      baslangic,
+      harita,
+      cozum: cozum.map((y) => oklar[y]).join(""),
+      // Bu ikisi oyunda kullanılmaz; uretici.test.js zorluk tablosu için okur
+      istenenZorluk: hedef,
+      nefes: nefesMi(no),
+    };
   };
 }
 

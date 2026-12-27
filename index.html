@@ -26,7 +26,7 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      background: var(--arkaplan);
+      background: var(--arkaplan, #171c22); /* game.js yüklenene kadar koyu dursun */
       color: var(--yazi);
       /* tema değişirken */
       transition: background-color var(--temaGecisi) ease, color var(--temaGecisi) ease;
@@ -52,32 +52,49 @@
       margin-right: -0.3em; /* son harfin boşluğu yazıyı ortadan kaydırmasın */
     }
 
+    /* Üst üste duran iki sayı: geçişte biri yukarı çıkar, diğeri alttan gelir */
+    #seviyeSayisi {
+      display: inline-grid;
+      overflow: hidden;
+      vertical-align: bottom;
+      font-variant-numeric: tabular-nums;
+    }
+    #seviyeSayisi > span { grid-area: 1 / 1; justify-self: start; }
+
     #yeniden {
       position: absolute;
-      right: 16px;
-      width: 40px;
-      height: 40px;
+      right: 12px;
+      width: 44px;
+      height: 44px;
       padding: 0;
       border: none;
-      border-radius: 50%;
-      background: var(--buton);
-      color: var(--yazi);
-      font-size: 20px;
-      line-height: 1;
+      background: none;
+      color: var(--boyali);
       cursor: pointer;
-      transition: background 0.2s;
+      opacity: 0.8;
+      transition: color var(--temaGecisi) ease, opacity 0.2s;
     }
 
-    /* Dokunmatikte üzerine gelme yoktur; basınca renk takılı kalmasın */
-    @media (hover: hover) {
-      #yeniden:hover { background: var(--butonUstunde); }
+    #yeniden svg {
+      display: block;
+      width: 24px;
+      height: 24px;
+      margin: auto;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
     }
-    #yeniden:active { background: var(--butonUstunde); }
+
+    #yeniden:active { opacity: 1; }
+    /* Dokunmatikte üzerine gelme yoktur; basınca takılı kalmasın */
+    @media (hover: hover) {
+      #yeniden:hover { opacity: 1; }
+    }
+    #yeniden:focus-visible { outline: 1px solid var(--boyali); }
 
     @media (pointer: coarse) {
-      #yeniden { width: 48px; height: 48px; right: 8px; font-size: 24px; }
+      #yeniden { width: 48px; height: 48px; right: 8px; }
     }
-    #yeniden:focus-visible { outline: 2px solid var(--boyali); outline-offset: 2px; }
 
     main {
       flex: 1;
@@ -88,34 +105,53 @@
       align-items: center;
     }
 
-    canvas { flex: none; } /* taşan boşluk yüzünden sıkışmasın */
+    canvas { display: block; }
 
-    /* Seviye yazısının yerinde çıkar; beklerken görünmez, hareketini game.js verir */
-    #mesaj {
+    #tahta { position: relative; flex: none; }
+
+    /* Hamle sayacı; dikey yerini game.js verir (haritanın alt kenarı) */
+    #sayac {
       position: absolute;
-      inset: 0;
-      margin: 0;
+      left: 0;
+      right: 0;
       display: flex;
       justify-content: center;
       align-items: center;
-      opacity: 0;
-      color: var(--boyali);
-      font-size: 20px;
-      font-weight: 400;
-      letter-spacing: 0.3em;
-      text-indent: 0.3em; /* son harfin boşluğunu dengeler */
-      white-space: nowrap;
+      gap: 10px;
+      margin: 18px 0 0;
+      font-size: 13px;
+      line-height: 16px;
+      letter-spacing: 0.12em;
+      font-variant-numeric: tabular-nums;
+      opacity: 0.55;
       pointer-events: none;
     }
+
+    #hedefKaresi {
+      box-sizing: border-box;
+      width: 10px;
+      height: 10px;
+      border: 1px solid var(--boyali);
+      transition: background-color 0.2s;
+    }
+    #hedefKaresi.dolu { background-color: var(--boyali); }
   </style>
 </head>
 <body>
   <header>
-    <h1 id="seviyeYazisi">Seviye 1</h1>
-    <p id="mesaj" role="status"></p>
-    <button id="yeniden" type="button" title="Yeniden başlat (R)" aria-label="Yeniden başlat">↻</button>
+    <h1 id="seviyeYazisi">Seviye <span id="seviyeSayisi"><span id="eskiSayi" aria-hidden="true"></span><span id="yeniSayi">1</span></span></h1>
+    <button id="yeniden" type="button" title="Yeniden başlat (R)" aria-label="Yeniden başlat">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M19 12a7 7 0 1 1-2.05-4.95L19 9.1M19 4.6v4.5h-4.5" />
+      </svg>
+    </button>
   </header>
-  <main id="alan"><canvas id="oyun"></canvas></main>
+  <main id="alan">
+    <div id="tahta">
+      <canvas id="oyun"></canvas>
+      <p id="sayac"><span id="hamleler"></span><span id="hedefKaresi"></span></p>
+    </div>
+  </main>
   <script src="seviyeler.js"></script>
   <script src="uretici.js"></script>
   <script src="game.js"></script>

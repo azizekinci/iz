@@ -43,6 +43,21 @@ function gez(harita, ilk) {
   return kuyruk;
 }
 
+// Level'in kendi çözümünü oynar; oyundaki hamle hedefi bundan hesaplanır.
+// Her hamlede top gerçekten hareket etmeli ve sonunda bütün yollar boyanmalı.
+const OKLAR = { "↑": [-1, 0], "↓": [1, 0], "←": [0, -1], "→": [0, 1] };
+function cozumTutuyor(harita, ilk, yolSayisi, cozum) {
+  const boyali = new Set([ilk.join()]);
+  let yer = ilk;
+  for (const ok of cozum) {
+    const kayma = kaydir(harita, yer, OKLAR[ok]);
+    if (kayma.gecilen.length === 0) return false;
+    kayma.gecilen.forEach((k) => boyali.add(k));
+    yer = kayma.yer;
+  }
+  return boyali.size === yolSayisi;
+}
+
 // Leveli gerçekten oynar: hep, yeni kare boyayan en yakın kaymaya gider.
 // Bitirirse hamle sayısını, bitiremezse null döndürür. (En kısa çözüm değildir.)
 function oyna(harita, ilk, yolSayisi) {
@@ -73,7 +88,7 @@ function oyna(harita, ilk, yolSayisi) {
   return hamleSayisi;
 }
 
-function denetle({ harita, baslangic }) {
+function denetle({ harita, baslangic, cozum }) {
   const m = harita.length; // satır sayısı
   const n = harita[0].length; // sütun sayısı
   const ilk = [baslangic.satir, baslangic.sutun];
@@ -120,6 +135,10 @@ function denetle({ harita, baslangic }) {
   }
   if (kapsanan.size !== yollar.length) sorunlar.push(`${yollar.length - kapsanan.size} kare boyanamaz`);
 
+  if (!cozum || !cozumTutuyor(harita, ilk, yollar.length, cozum)) {
+    sorunlar.push("hedefin dayandığı çözüm leveli bitirmiyor");
+  }
+
   const hamle = oyna(harita, ilk, yollar.length);
   if (hamle === null) sorunlar.push("oynayınca bitmiyor");
 
@@ -134,6 +153,7 @@ const boyutlar = new Set(); // görülen boyutlar, "9x13" gibi
 let kareOlmayan = 0;
 let hataSayisi = 0;
 let toplamCikmaz = 0;
+let tutanHedef = 0; // çözümü hedefin içinde kalan level sayısı
 const uretilenler = []; // zorluk tablosu için: { no, zorluk, hedef, nefes }
 
 for (let no = ILK; no <= SON; no++) {
@@ -149,8 +169,13 @@ for (let no = ILK; no <= SON; no++) {
   if (gorulen.has(metin)) console.log(`NOT    Seviye ${no}: ${gorulen.get(metin)}. level ile aynı harita`);
   gorulen.set(metin, no);
 
+  // Oyundaki hedef (game.js, hedefHamle): çözüm + %10, yukarı yuvarlanmış
+  const hamleHedefi = Math.ceil((seviye.cozum.length * 110) / 100);
+  if (seviye.cozum.length <= hamleHedefi && sorunlar.length === 0) tutanHedef++;
+
   if (no > seviyeler.length) {
-    const { zorluk, hedef, nefes } = seviye;
+    const { istenenZorluk: hedef, nefes } = seviye;
+    const zorluk = seviye.cozum.length;
     const onceki = uretilenler[uretilenler.length - 1];
     if (nefes && onceki && onceki.nefes) sorunlar.push("iki nefes leveli art arda");
     uretilenler.push({ no, zorluk, hedef, nefes });
@@ -209,6 +234,7 @@ if (satirlar.length > 0) {
 
 const toplam = SON - ILK + 1;
 console.log(`${boyutlar.size} farklı boyut, ${kareOlmayan} level kare değil.`);
+console.log(`Hedefi gerçek bir çözümle tutturulan: ${tutanHedef}/${toplam}`);
 console.log(`Çıkmaz yol: ${toplamCikmaz}`);
 console.log(`${toplam - hataSayisi}/${toplam} level geçti.`);
 process.exitCode = hataSayisi === 0 ? 0 : 1;

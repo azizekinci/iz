@@ -1,15 +1,10 @@
 const HIZ = 25; // topun hızı: 1. levelde saniyede kaç kare (ekrandaki hız her levelde aynı)
 
-// Bölüm bitince gösterilen mesajlar
-const MESAJLAR = ["GÜZEL", "TEMİZ", "TAMAMDIR"];
-
-// Level geçişinin süreleri (milisaniye), toplam 1,3 saniye.
-// Üstte sırayla: seviye yazısı çıkar, mesaj girer, durur, çıkar, yeni seviye girer.
-const YAZI_KAYMA_SURESI = 180; // bir yazının girişi ya da çıkışı
-const YAZI_KAYMA_MIKTARI = 40; // yazı kaç piksel yana kayar
-const MESAJ_DURMA_SURESI = 460;
-const MESAJ_SURESI = 3 * YAZI_KAYMA_SURESI + MESAJ_DURMA_SURESI;
-const HARITA_GELIS_SURESI = 300; // yeni haritanın ve seviye yazısının belirmesi
+// Level geçişi (milisaniye), toplam 1 saniye: önce bitiş dalgası oynar,
+// sonra yeni harita belirirken üstteki sayı yukarı kayarak değişir
+const BITIS_SURESI = 700;
+const ESKI_HARITA_SONME_SURESI = 120; // BITIS_SURESI'nin son kısmı
+const HARITA_GELIS_SURESI = 300;
 const TEMA_GECIS_SURESI = 600; // arka planın yeni temaya dönmesi
 
 // Renk temaları: her levelde sıradakine geçilir, sonuncudan sonra başa dönülür.
@@ -42,9 +37,13 @@ const RENKLER = {
   topKenar: "#3b3935", // ışığın hiç gelmediği sağ alt
   topParlama: "rgba(255, 255, 255, 0.85)",
   topGolgesi: "rgba(0, 0, 0, 0.5)",
-  buton: "rgba(255, 255, 255, 0.06)",
-  butonUstunde: "rgba(255, 255, 255, 0.12)",
 };
+
+// Hamle hedefi, bulunmuş çözümden yüzde kaç fazla olsun?
+const HEDEF_PAYI = 10;
+const SAYAC_ALANI = 44; // haritanın altında sayaca ayrılan yer (piksel)
+
+const IKON_DONUS_SURESI = 450; // yeniden başlat ikonunun bir turu
 
 // Topun arkasındaki iz
 const IZ_SURESI = 250; // sönme süresi (milisaniye)
@@ -53,9 +52,9 @@ const IZ_GENISLIGI = 0.5; // topun yanındaki genişlik (kare)
 const IZ_TOZU = 1; // geçilen her karede kaç toz
 
 // Level bitince topun durduğu yerden yayılan dalga.
-// Yayılma + aydınlanma, MESAJ_SURESI'ni geçmemeli.
-const DALGA_YAYILMA_SURESI = 550; // en uzak kareye varması (milisaniye)
-const DALGA_AYDINLANMA_SURESI = 240; // bir karenin aydınlanıp sönmesi
+// Yayılma + aydınlanma, BITIS_SURESI'ni geçmemeli.
+const DALGA_YAYILMA_SURESI = 420; // en uzak kareye varması (milisaniye)
+const DALGA_AYDINLANMA_SURESI = 200; // bir karenin aydınlanıp sönmesi
 const DALGA_GUCU = 0.32; // aydınlanmanın saydamlığı
 const DALGA_TOZU_EN_COK = 2; // kare başına 1 ile bu sayı arasında toz
 
@@ -78,15 +77,18 @@ const BOS = 0;    // boyanmamış yol
 const DUVAR = 1;
 const BOYALI = 2; // boyanmış yol
 
-const KAYIT_ADI = "boyama-oyunu-seviye"; // localStorage'daki ad
+// localStorage'daki adlar
+const KAYIT_ADI = "boyama-oyunu-seviye"; // kalınan level
+const HEDEF_KAYIT_ADI = "boyama-oyunu-hedefler"; // hedefi tutturulan leveller: [3, 7, ...]
 
 let seviyeNo; // 1'den başlar
-let seviye; // açık levelin ilk hali: { harita, baslangic }
+let seviye; // açık levelin ilk hali: { harita, baslangic, cozum }
 
 // Oyunun değişen durumu: değerlerini yenidenBaslat() verir
 let harita; // harita[satir][sutun]
 let oyuncu;
 let bitti;
+let hamleSayisi; // topun gerçekten hareket ettiği hamleler
 let kayma; // süren kaymanın bilgileri, top duruyorsa null
 let siradakiYon; // kayarken basılan son yön, yoksa null
 
@@ -95,9 +97,8 @@ let animasyonId = null; // döngü çalışmıyorsa null
 let oncekiZaman = null;
 
 // Level geçişi sürüyorsa { asama, zamanlayicilar, efektler }, yoksa null.
-// asama: "mesaj" (eski level ekranda) veya "harita" (yeni level beliriyor)
+// asama: "dalga" (eski level ekranda) veya "harita" (yeni level beliriyor)
 let gecis = null;
-let sonMesaj = null;
 let hazirSeviye = null; // önceden üretilen level: { no, seviye }
 let isci = null; // sonraki leveli arka planda üreten Web Worker
 
@@ -140,6 +141,7 @@ function yenidenBaslat() {
   oyuncu = { ...seviye.baslangic };
   harita[oyuncu.satir][oyuncu.sutun] = BOYALI;
   bitti = false;
+  hamleSayisi = 0;
   kayma = null;
   siradakiYon = null;
 }
@@ -163,6 +165,32 @@ function kayitliSeviye() {
     if (Number.isSafeInteger(no) && no >= 1) return no;
   } catch {}
   return 1; // kayıt yok ya da bozuk
+}
+
+// Bulunmuş çözümün biraz fazlası. Tam sayılarla hesaplanır; 1.1 ile çarpmak
+// 10 hamlede 11.000000000000002 verir ve yuvarlayınca 12 olurdu.
+function hedefHamle() {
+  return Math.ceil((seviye.cozum.length * (100 + HEDEF_PAYI)) / 100);
+}
+
+function hedefTuttuMu() {
+  return bitti && hamleSayisi <= hedefHamle();
+}
+
+// Hedefi tutturulan level numaraları
+function tutturulanLeveller() {
+  try {
+    const liste = JSON.parse(localStorage.getItem(HEDEF_KAYIT_ADI));
+    if (Array.isArray(liste)) return new Set(liste);
+  } catch {}
+  return new Set(); // kayıt yok ya da bozuk
+}
+
+function hedefiKaydet(no) {
+  const leveller = tutturulanLeveller().add(no);
+  try {
+    localStorage.setItem(HEDEF_KAYIT_ADI, JSON.stringify([...leveller]));
+  } catch {}
 }
 
 function kazandiMi() {
@@ -191,6 +219,7 @@ function hareketEt(yon) {
   }
   if (mesafe === 0) return false;
 
+  hamleSayisi++;
   kayma = { yon, mesafe, baslangic: { ...oyuncu }, gidilen: 0, boyanan: 0 };
   return true;
 }
@@ -239,7 +268,8 @@ function kareBoyutu(h, yogunluk) {
   const tasan = dik ? 2 * (1 - DIK_EKRAN_PAYI) : 0;
   const sigan = Math.min(
     alan.clientWidth / (h[0].length - tasan),
-    alan.clientHeight / (h.length - tasan)
+    alan.clientHeight / (h.length - tasan),
+    (alan.clientHeight - 2 * SAYAC_ALANI) / (h.length - 2) // altta sayaca yer kalsın
   );
   return Math.max(1, Math.floor(sigan * yogunluk));
 }
@@ -259,6 +289,10 @@ function boyutlandir() {
   canvas.height = harita.length * kare;
   canvas.style.width = canvas.width / yogunluk + "px";
   canvas.style.height = canvas.height / yogunluk + "px";
+
+  // Sayaç, haritanın görünen alt kenarının hemen altında dursun
+  const altKenar = (canvas.height - kare) / yogunluk;
+  document.getElementById("sayac").style.top = altKenar + "px";
 
   zeminiHazirla();
 }
@@ -438,6 +472,14 @@ function ciz() {
   iziCiz();
   topuCiz(); // top haritanın üstünde görünsün diye sonra çizilir
   tozlariCiz();
+  sayaciYaz();
+}
+
+function sayaciYaz() {
+  const yazi = document.getElementById("hamleler");
+  const metin = `${hamleSayisi} / ${hedefHamle()}`;
+  if (yazi.textContent !== metin) yazi.textContent = metin;
+  document.getElementById("hedefKaresi").classList.toggle("dolu", hedefTuttuMu());
 }
 
 // --- Efektler: iz, toz, dalga ---
@@ -536,6 +578,7 @@ function animasyonKaresi(zaman) {
     if (carpma) carpmaHissiVer(carpma);
   }
   if (bitti && !gecis) {
+    if (hedefTuttuMu()) hedefiKaydet(seviyeNo);
     dalgayiBaslat(zaman);
     gecisiBaslat();
   }
@@ -565,58 +608,21 @@ function carpmaHissiVer(yon) {
 
 // --- Level geçişi ---
 
-function mesajSec() {
-  // Son gösterileni listeden çıkar ki üst üste gelmesin
-  const adaylar = MESAJLAR.filter((mesaj) => mesaj !== sonMesaj);
-  sonMesaj = adaylar[Math.floor(Math.random() * adaylar.length)];
-  return sonMesaj;
-}
-
-// Yazının yana kaymış ve sönmüş hali; oran 0 ise yerinde ve görünür
-function yaziHali(oran) {
-  return {
-    transform: `translateX(${oran * YAZI_KAYMA_MIKTARI}px)`,
-    opacity: 1 - Math.abs(oran),
-  };
-}
-
-// 1. aşama: üstteki seviye yazısı sola kayıp söner, yerine mesaj gelip gider.
-// Bu sırada haritada bitiş dalgası yayılır.
+// 1. aşama: haritada bitiş dalgası yayılır, sonunda eski harita söner
 function gecisiBaslat() {
-  const seviyeYazisi = document.getElementById("seviyeYazisi");
-  const mesaj = document.getElementById("mesaj");
-  mesaj.textContent = mesajSec();
-
-  const mesajinSuresi = MESAJ_SURESI - YAZI_KAYMA_SURESI;
-  const giris = YAZI_KAYMA_SURESI / mesajinSuresi; // 0 ile 1 arası oran
-
   gecis = {
-    asama: "mesaj",
+    asama: "dalga",
     zamanlayicilar: [
       // Genelde çoktan hazırdır (arkadaHazirla); değilse dalga bitince üret
       setTimeout(siradakiniHazirla, DALGA_YAYILMA_SURESI + DALGA_AYDINLANMA_SURESI),
-      setTimeout(yeniSeviyeyiGoster, MESAJ_SURESI),
+      setTimeout(yeniSeviyeyiGoster, BITIS_SURESI),
     ],
     efektler: [
-      seviyeYazisi.animate([yaziHali(0), yaziHali(-1)], {
-        duration: YAZI_KAYMA_SURESI,
-        easing: "ease-in",
+      document.getElementById("tahta").animate([{ opacity: 1 }, { opacity: 0 }], {
+        delay: BITIS_SURESI - ESKI_HARITA_SONME_SURESI,
+        duration: ESKI_HARITA_SONME_SURESI,
         fill: "forwards",
       }),
-      mesaj.animate(
-        [
-          { ...yaziHali(1), easing: "ease-out" },
-          { ...yaziHali(0), offset: giris },
-          { ...yaziHali(0), offset: 1 - giris, easing: "ease-in" },
-          yaziHali(-1),
-        ],
-        { delay: YAZI_KAYMA_SURESI, duration: mesajinSuresi }
-      ),
-      // Eski harita dalga boyunca görünür, mesaj çıkarken kaybolur
-      canvas.animate(
-        [{ opacity: 1 }, { opacity: 1, offset: 1 - YAZI_KAYMA_SURESI / MESAJ_SURESI }, { opacity: 0 }],
-        { duration: MESAJ_SURESI, fill: "forwards" }
-      ),
     ],
   };
 }
@@ -650,6 +656,22 @@ function siradakiniHazirla() {
   hazirSeviye = { no, seviye: seviyeyiGetir(no) };
 }
 
+// Üstteki sayı: eskisi yukarı kayıp çıkar, yenisi alttan gelir
+function sayiyiKaydir(eskiNo) {
+  const eski = document.getElementById("eskiSayi");
+  const yeni = document.getElementById("yeniSayi");
+  eski.textContent = eskiNo;
+  const sure = { duration: HARITA_GELIS_SURESI, easing: "ease-in-out" };
+  return [
+    eski.animate([{ transform: "translateY(0)" }, { transform: "translateY(-100%)" }], sure),
+    yeni.animate([{ transform: "translateY(100%)" }, { transform: "translateY(0)" }], sure),
+    // 9'dan 10'a geçerken yazı bir anda yana atlamasın
+    document
+      .getElementById("seviyeSayisi")
+      .animate([{ width: eski.offsetWidth + "px" }, { width: yeni.offsetWidth + "px" }], sure),
+  ];
+}
+
 // 2. aşama: yeni level yumuşakça belirir
 function yeniSeviyeyiGoster() {
   seviyeyiAc(seviyeNo + 1); // içinde gecisiBitir() 1. aşamayı temizler
@@ -659,11 +681,8 @@ function yeniSeviyeyiGoster() {
       setTimeout(gecisiBitir, HARITA_GELIS_SURESI),
     ],
     efektler: [
-      document.getElementById("seviyeYazisi").animate([yaziHali(1), yaziHali(0)], {
-        duration: HARITA_GELIS_SURESI,
-        easing: "ease-out",
-      }),
-      canvas.animate(
+      ...sayiyiKaydir(seviyeNo - 1),
+      document.getElementById("tahta").animate(
         [
           { opacity: 0, transform: "scale(0.96)" },
           { opacity: 1, transform: "scale(1)" },
@@ -680,12 +699,13 @@ function gecisiBitir() {
   if (!gecis) return;
   gecis.zamanlayicilar.forEach(clearTimeout);
   gecis.efektler.forEach((efekt) => efekt.cancel());
+  document.getElementById("eskiSayi").textContent = "";
   gecis = null;
 }
 
 // Space / Enter: içinde bulunulan aşamayı hemen bitirir
 function gecisiHizlandir() {
-  if (gecis.asama === "mesaj") yeniSeviyeyiGoster();
+  if (gecis.asama === "dalga") yeniSeviyeyiGoster();
   else gecisiBitir();
 }
 
@@ -745,11 +765,21 @@ function seviyeyiAc(no) {
   yenidenBaslat();
   boyutlandir(); // haritanın boyutu ve şekli değişti
   ciz();
-  document.getElementById("seviyeYazisi").textContent = "Seviye " + no;
+  document.getElementById("yeniSayi").textContent = no;
   arkadaHazirla(no + 1);
 }
 
+function ikonuDondur() {
+  const ikon = document.querySelector("#yeniden svg");
+  ikon.getAnimations().forEach((donus) => donus.cancel()); // art arda basılırsa baştan
+  ikon.animate([{ transform: "rotate(0)" }, { transform: "rotate(360deg)" }], {
+    duration: IKON_DONUS_SURESI,
+    easing: "ease-in-out",
+  });
+}
+
 function bolumuYenidenBaslat() {
+  ikonuDondur();
   gecisiBitir(); // geçiş sürüyorsa iptal et
   animasyonuDurdur(); // süren kayma varsa iptal et
   yenidenBaslat();
@@ -762,7 +792,7 @@ document.addEventListener("keydown", (olay) => {
 
   if (olay.key.toLowerCase() === "r") {
     olay.preventDefault();
-    bolumuYenidenBaslat();
+    if (!olay.repeat) bolumuYenidenBaslat();
     return;
   }
 
@@ -836,8 +866,11 @@ window.addEventListener("resize", () => {
 });
 
 cssRenkleri(RENKLER);
-document.documentElement.style.setProperty("--temaGecisi", TEMA_GECIS_SURESI + "ms");
 
 // Oyunu kalınan levelden başlat
 isciyiKur();
 seviyeyiAc(kayitliSeviye());
+
+// En sonda: açılışta renkler hemen yerinde olsun, yalnızca sonraki tema
+// değişiklikleri yumuşak geçsin
+document.documentElement.style.setProperty("--temaGecisi", TEMA_GECIS_SURESI + "ms");

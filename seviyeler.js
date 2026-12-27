@@ -1,12 +1,14 @@
 // Bölümler, kolaydan zora. Haritalarda 1 duvar, 0 yoldur.
 // Dış kenarlar hep duvar olmalı, top bir yol karesinde başlamalı,
 // her yol karesinin en az 2 yol komşusu olmalı (çıkmaz yol yok).
-// Bir haritayı değiştirince kontrol et:
+// cozum: bulunmuş bir çözüm; oyundaki hamle hedefi onun uzunluğundan hesaplanır.
+// Bir haritayı değiştirince cozum'ü de yenile (ilk komut yazar) ve kontrol et:
 //   node seviyeler.test.js     (en az kaç hamle)
 //   node uretici.test.js 1 5   (çıkmaz ve sıkışma)
 const SEVIYELER = [
   // Seviye 1
   {
+    cozum: "↓→↑→↑←→↓←",
     baslangic: { satir: 1, sutun: 1 },
     harita: [
       [1, 1, 1, 1, 1, 1, 1, 1],
@@ -21,6 +23,7 @@ const SEVIYELER = [
   },
   // Seviye 2
   {
+    cozum: "↓→↑←↓→←↑→↓←→",
     baslangic: { satir: 1, sutun: 1 },
     harita: [
       [1, 1, 1, 1, 1, 1, 1, 1, 1],
@@ -36,6 +39,7 @@ const SEVIYELER = [
   },
   // Seviye 3
   {
+    cozum: "↓↑→↓←→↓←→↑←↓←→↓→",
     baslangic: { satir: 1, sutun: 1 },
     harita: [
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
@@ -52,6 +56,7 @@ const SEVIYELER = [
   },
   // Seviye 4
   {
+    cozum: "↓↑→↓←↑→←↑↓←→↓←→↑←↑",
     baslangic: { satir: 1, sutun: 1 },
     harita: [
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
@@ -69,6 +74,7 @@ const SEVIYELER = [
   },
   // Seviye 5
   {
+    cozum: "↓→↑←↑→↓←↑←→↑←→↓←↓←→↓→↓",
     baslangic: { satir: 1, sutun: 1 },
     harita: [
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
