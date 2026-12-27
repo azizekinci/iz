@@ -26,7 +26,10 @@ const BOS = 0;    // boyanmamış yol
 const DUVAR = 1;
 const BOYALI = 2; // boyanmış yol
 
-let seviyeNo = 0; // SEVIYELER (seviyeler.js) dizisindeki sıra, 0'dan başlar
+const KAYIT_ADI = "boyama-oyunu-seviye"; // localStorage'daki ad
+
+let seviyeNo; // 1'den başlar
+let seviye; // açık levelin ilk hali: { harita, baslangic }
 
 // Oyunun değişen durumu: değerlerini yenidenBaslat() verir
 let harita; // harita[satir][sutun]
@@ -67,8 +70,7 @@ let kareHizi; // bu levelde saniyede kaç kare, boyutlandir() hesaplar
 // --- Oyun mantığı (çizim yapmaz) ---
 
 function yenidenBaslat() {
-  const seviye = SEVIYELER[seviyeNo];
-  // Her satırı ayrı kopyala; yoksa SEVIYELER'deki harita da boyanırdı
+  // Her satırı ayrı kopyala; yoksa levelin ilk hali de boyanırdı
   harita = seviye.harita.map((satir) => [...satir]);
   oyuncu = { ...seviye.baslangic };
   harita[oyuncu.satir][oyuncu.sutun] = BOYALI;
@@ -77,8 +79,24 @@ function yenidenBaslat() {
   siradakiYon = null;
 }
 
-function sonSeviyeMi() {
-  return seviyeNo === SEVIYELER.length - 1;
+// İlk leveller seviyeler.js'te hazır, sonrasını uretici.js üretir
+function seviyeyiGetir(no) {
+  return no <= SEVIYELER.length ? SEVIYELER[no - 1] : seviyeUret(no);
+}
+
+// Tarayıcı localStorage'ı engelliyorsa hata verir; oyun kayıtsız devam eder
+function seviyeyiKaydet(no) {
+  try {
+    localStorage.setItem(KAYIT_ADI, no);
+  } catch {}
+}
+
+function kayitliSeviye() {
+  try {
+    const no = Number(localStorage.getItem(KAYIT_ADI));
+    if (Number.isSafeInteger(no) && no >= 1) return no;
+  } catch {}
+  return 1; // kayıt yok ya da bozuk
 }
 
 function kazandiMi() {
@@ -284,21 +302,8 @@ function ciz() {
   iziCiz();
   topuCiz(); // top haritanın üstünde görünsün diye sonra çizilir
 
-  bitisEkraniniGuncelle();
-}
-
-// Yazı HTML'de; yumuşak geçişi CSS yapıyor
-function bitisEkraniniGuncelle() {
+  // Yazı HTML'de; yumuşak geçişi CSS yapıyor
   document.getElementById("bitis").classList.toggle("gorunur", bitti);
-  if (!bitti) return; // ekran solarken yazı değişmesin
-
-  const son = sonSeviyeMi();
-  document.getElementById("bitisBaslik").textContent = son
-    ? "Tüm bölümler bitti!"
-    : "Bölüm bitti!";
-  document.getElementById("bitisIpucu").textContent = son
-    ? "Başa dönmek için Enter tuşuna basınız"
-    : "Devam etmek için Enter tuşuna basınız";
 }
 
 // --- Animasyon döngüsü ---
@@ -339,10 +344,12 @@ function animasyonKaresi(zaman) {
 function seviyeyiAc(no) {
   animasyonuDurdur();
   seviyeNo = no;
+  seviye = seviyeyiGetir(no);
+  seviyeyiKaydet(no);
   yenidenBaslat();
   boyutlandir(); // haritanın boyutu ve şekli değişti
   ciz();
-  document.getElementById("seviyeYazisi").textContent = "Seviye " + (no + 1);
+  document.getElementById("seviyeYazisi").textContent = "Seviye " + no;
 }
 
 function bolumuYenidenBaslat() {
@@ -363,7 +370,7 @@ document.addEventListener("keydown", (olay) => {
 
   if (bitti && (olay.key === " " || olay.key === "Enter")) {
     olay.preventDefault();
-    seviyeyiAc(sonSeviyeMi() ? 0 : seviyeNo + 1);
+    seviyeyiAc(seviyeNo + 1);
     return;
   }
 
@@ -390,5 +397,5 @@ for (const [ad, renk] of Object.entries(RENKLER)) {
   document.documentElement.style.setProperty("--" + ad, renk);
 }
 
-// Oyunu başlat
-seviyeyiAc(0);
+// Oyunu kalınan levelden başlat
+seviyeyiAc(kayitliSeviye());
