@@ -743,7 +743,8 @@ function dalgayiIlerlet(zaman) {
 
 function animasyonuBaslat() {
   // Önceki kaymanın izi veya tozu hâlâ sönüyorsa döngü zaten çalışıyordur
-  if (animasyonId !== null) return;
+  // Giriş ekranı oyunu örterken çizme; girisiKapat yeniden başlatır
+  if (animasyonId !== null || girisAcikMi()) return;
   animasyonId = requestAnimationFrame(animasyonKaresi);
 }
 
@@ -790,8 +791,27 @@ function animasyonKaresi(zaman) {
 // Yalnızca dokunmatikte ve ilk dokunuştan sonra. Tarayıcı, sayfaya hiç
 // dokunulmadan istenen titreşimi engeller ve her seferinde konsola hata yazar.
 let dokunuldu = false;
+const titresimDugmesi = titresimDugmesiKur();
 function titret() {
-  if (dokunuldu && navigator.vibrate) navigator.vibrate(TITRESIM_SURESI);
+  if (titresimDugmesi) titresimDugmesi.click();
+  else if (dokunuldu && navigator.vibrate) navigator.vibrate(TITRESIM_SURESI);
+}
+
+// iPhone'da navigator.vibrate yoktur ama açma kapama düğmesi (switch) her
+// değiştiğinde telefon hafifçe titrer (iOS 17.4 - 26.4). Düğmeye değil
+// etiketine tıklanır: Safari doğrudan input.click() ile titretmez.
+// Gerekmiyorsa ya da desteklenmiyorsa null döndürür.
+function titresimDugmesiKur() {
+  if (navigator.vibrate || !navigator.maxTouchPoints) return null;
+  if (!("switch" in HTMLInputElement.prototype)) return null;
+  const etiket = document.createElement("label");
+  etiket.style.display = "none"; // görünmez, yer kaplamaz, odak almaz
+  const dugme = document.createElement("input");
+  dugme.type = "checkbox";
+  dugme.setAttribute("switch", "");
+  etiket.append(dugme);
+  document.body.append(etiket);
+  return etiket;
 }
 
 // --- Level geçişi ---
@@ -1047,6 +1067,37 @@ function bolumuYenidenBaslat() {
   ciz();
 }
 
+// Giriş ekranına döner. Level olduğu gibi bellekte kalır, "Devam et" sürdürür.
+function giriseDon() {
+  if (girisAcikMi()) return;
+  parmak = null;
+  if (kayma) {
+    // Yarım kalan kaymayı hemen tamamla; sıradaki yön uygulanmaz
+    kaymayiIlerlet(Infinity);
+    siradakiYon = null;
+  }
+  if (bitti) {
+    if (!gecis) hedefiDegerlendir(); // geçiş başladıysa çoktan yapıldı
+    seviyeyiAc(seviyeNo + 1);
+  }
+  gecisiBitir();
+  animasyonuDurdur();
+  if (ipucuBekliyor) ipucuHesapla();
+  ciz();
+  girisiAc();
+}
+
+// Bütün kayıtları siler ve 1. leveli açar
+function ilerlemeyiSil() {
+  for (const ad of [KAYIT_ADI, TUTTURULAN_KAYIT_ADI, IPUCU_KAYIT_ADI, REKOR_KAYIT_ADI]) {
+    try {
+      localStorage.removeItem(ad);
+    } catch {}
+  }
+  ipucuKullanilan = null;
+  seviyeyiAc(1);
+}
+
 document.addEventListener("keydown", (olay) => {
   // Ctrl+R gibi tarayıcı kısayollarına karışma
   if (olay.ctrlKey || olay.metaKey || olay.altKey) return;
@@ -1092,7 +1143,7 @@ let parmak = null;
 
 document.addEventListener("pointerdown", (olay) => {
   if (olay.pointerType === "mouse" || parmak) return; // ikinci parmağı yok say
-  if (olay.target.closest("button, #yardim, #giris")) return; // butonlar ve yardım topu oynatmasın
+  if (olay.target.closest("button, dialog, #giris")) return; // butonlar, kutular ve giriş ekranı topu oynatmasın
   parmak = { id: olay.pointerId, x: olay.clientX, y: olay.clientY, yon: null };
 });
 
@@ -1139,11 +1190,7 @@ document.getElementById("ipucu").addEventListener("click", (olay) => {
   ipucuIste();
 });
 
-document.getElementById("yardimAc").addEventListener("click", (olay) => {
-  olay.currentTarget.blur(); // kutu kapanınca da odak ikona dönmesin
-  parmak = null;
-  yardimiAc();
-});
+document.getElementById("geri").addEventListener("click", giriseDon);
 
 window.addEventListener("resize", () => {
   boyutlandir();

@@ -10,6 +10,7 @@ const GIRIS_KAPANMA_SURESI = 260;
 
 const giris = document.getElementById("giris");
 const logo = document.getElementById("logo");
+const silOnayi = document.getElementById("silOnayi");
 let logoId = null;
 
 function girisAcikMi() {
@@ -22,8 +23,11 @@ function arkayiKilitle(kilitli) {
   document.getElementById("alan").inert = kilitli;
 }
 
-// game.js level ve renkler hazır olunca çağırır
+// game.js açılışta (level ve renkler hazır olunca) ve geri tuşunda çağırır
 function girisiAc() {
+  document.querySelector(".girisSonmesi")?.remove(); // önceki kapanış hâlâ sönüyorsa
+  giris.hidden = false;
+  document.getElementById("bastanBasla").hidden = seviyeNo === 1;
   document.getElementById("girisSeviyesi").textContent = "Seviye " + seviyeNo;
   document.getElementById("oyna").textContent = seviyeNo > 1 ? "Devam et" : "Oyna";
   arkayiKilitle(true);
@@ -46,6 +50,7 @@ function girisiKapat() {
   golge.className = "girisSonmesi";
   golge.hidden = false;
   document.body.append(golge);
+  animasyonuBaslat(); // ipucu oku gösteriliyorduysa sürsün
   golge.animate([{ opacity: 1 }, { opacity: 0 }], {
     duration: GIRIS_KAPANMA_SURESI,
     easing: "ease-out",
@@ -111,6 +116,15 @@ function logoyuCiz(t) {
 
 document.getElementById("oyna").addEventListener("click", girisiKapat);
 document.getElementById("girisYardimi").addEventListener("click", () => yardimiAc());
+
+// Baştan başla: önce sorar. Esc de vazgeçer.
+document.getElementById("bastanBasla").addEventListener("click", () => silOnayi.showModal());
+document.getElementById("vazgec").addEventListener("click", () => silOnayi.close());
+document.getElementById("sil").addEventListener("click", () => {
+  silOnayi.close();
+  ilerlemeyiSil();
+  girisiKapat();
+});
 
 // Uygulama gibi yüklenme ve internetsiz açılma. Dosyaya çift tıklayınca
 // (file://) tarayıcı bunlara izin vermez, oyun yine de çalışır.
