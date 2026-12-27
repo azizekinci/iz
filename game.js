@@ -1,11 +1,19 @@
-const HIZ = 25; // topun hızı: 1. levelde saniyede kaç kare (ekrandaki hız her levelde aynı)
+// Topun hızı her kaymada aynıdır (saniyede kare)
+const HIZ = 40;
+const EN_KISA_KAYMA = 60; // 1 karelik kayma bile görülebilsin (milisaniye)
+
+const TOP_YARICAPI = 0.37; // kare; büyütüp küçültmek için bunu değiştir
+
+// Top duvara çarpınca ezilir, hafif esner, sonra küreye döner
+const EZILME_SURESI = 130; // milisaniye
+const EZILME_GUCU = 0.25; // çarptığı yönde en çok ne kadar kısalır
 
 // Level geçişi (milisaniye), toplam 1 saniye: önce bitiş dalgası oynar,
 // sonra yeni harita belirirken üstteki sayı yukarı kayarak değişir
 const BITIS_SURESI = 700;
 const ESKI_HARITA_SONME_SURESI = 120; // BITIS_SURESI'nin son kısmı
 const HARITA_GELIS_SURESI = 300;
-const TEMA_GECIS_SURESI = 600; // arka planın yeni temaya dönmesi
+const TEMA_GECIS_SURESI = 300; // yeni level oynanmaya başlamadan bitsin: bütün sayfayı boyatır
 
 // Renk temaları: her levelde sıradakine geçilir, sonuncudan sonra başa dönülür.
 // Art arda gelenler farklı renk ailelerinden. Yazı, ışık ve kenar renkleri
@@ -46,7 +54,7 @@ const IKON_DONUS_SURESI = 450; // yeniden başlat ikonunun bir turu
 // Topun arkasındaki iz
 const IZ_SURESI = 250; // sönme süresi (milisaniye)
 const IZ_GUCU = 0.6; // topun hemen arkasındaki saydamlık (0 ile 1 arası)
-const IZ_GENISLIGI = 0.5; // topun yanındaki genişlik (kare)
+const IZ_GENISLIGI = 0.7; // topun yanındaki genişlik (kare)
 const IZ_TOZU = 1; // geçilen her karede kaç toz
 
 // Level bitince topun durduğu yerden yayılan dalga.
@@ -61,12 +69,8 @@ const TOZ_OMRU = 250; // milisaniye
 const TOZ_BOYU = 0.09; // en büyük tozun kenarı (kare)
 const TOZ_GUCU = 0.75;
 
-// Top duvara çarpınca
-const SARSILMA_MIKTARI = 3; // tahtanın kayması (piksel)
-const SARSILMA_SURESI = 100; // milisaniye
-const TITRESIM_SURESI = 12; // destekleyen telefonlarda (milisaniye)
-
 // Telefon
+const TITRESIM_SURESI = 10; // top duvara çarpınca (milisaniye)
 const KAYDIRMA_MESAFESI = 24; // parmak kaç piksel ilerleyince yön algılansın
 const DIK_EKRAN_PAYI = 0.4; // dik ekranda haritanın kenarındaki boşluk (kare)
 
@@ -90,21 +94,27 @@ let bitti;
 let hedef; // açık levelin hamle hedefi (oyuncunun rekoru daha iyiyse o)
 let hamleSayisi; // topun gerçekten hareket ettiği hamleler
 let kayma; // süren kaymanın bilgileri, top duruyorsa null
+let carpma = null; // son çarpma: { yon, zaman }, topun ezilmesi için
 let siradakiYon; // kayarken basılan son yön, yoksa null
 
 // Animasyon döngüsünün durumu
 let animasyonId = null; // döngü çalışmıyorsa null
-let oncekiZaman = null;
+let kareZamani = 0; // çizilen ekran karesinin zamanı
 
 // Level geçişi sürüyorsa { asama, zamanlayicilar, efektler }, yoksa null.
 // asama: "dalga" (eski level ekranda) veya "harita" (yeni level beliriyor)
 let gecis = null;
-let hazirSeviye = null; // önceden üretilen level: { no, seviye }
+const hazirSeviyeler = new Map(); // no -> önceden üretilen level (işçi üretirken null)
 const cozucu = cozucuKur();
 let isci = null; // sonraki leveli arka planda üreten Web Worker
 
-let iz = []; // topun son kaymaları, her biri düz bir şerit (izeEkle)
-let tozlar = []; // havadaki parçacıklar (tozEkle)
+// Topun izi ve tozlar. Nesneler baştan bir kez oluşturulur, eskiyen yeniden
+// kullanılır: kayarken bellek ayrılırsa tarayıcı onu toplamak için duraklar.
+let iz = Array.from({ length: 8 }, () => ({ sonZaman: -Infinity })); // her kayma düz bir şerit
+let tozlar = Array.from({ length: 256 }, () => ({ zaman: -Infinity }));
+let izSirasi = 0; // son kullanılan şerit
+let tozSirasi = 0;
+let efektBitisi = 0; // son iz veya tozun söneceği an
 let dalga = null; // level bitiş dalgası (dalgayiBaslat)
 
 // Her yönün satır ve sütunu ne kadar değiştirdiği
@@ -127,12 +137,14 @@ const YONLER = {
 
 const canvas = document.getElementById("oyun");
 const ctx = canvas.getContext("2d");
-const zemin = document.createElement("canvas"); // yolun hazır resmi
+// Hazır resimler: level açılınca bir kez çizilir (resimleriHazirla), kayarken
+// yalnızca kopyalanır
+const zemin = document.createElement("canvas"); // boyanmamış harita
+const boyaliZemin = document.createElement("canvas"); // aynı haritanın boyalı hali
+const topResmi = document.createElement("canvas"); // top ve gölgesi, 2x2 kare
+const izResmi = document.createElement("canvas"); // solda sönmüş, sağda taze iz
 let kare; // bir karenin piksel boyutu, boyutlandir() hesaplar
-let cizgiler; // kareleri ayıran çizgilerin hazır şekli
 let tema; // açık levelin renkleri, TEMALAR'dan biri
-let sarsinti = null; // süren sarsılma animasyonu
-let kareHizi; // bu levelde saniyede kaç kare, boyutlandir() hesaplar
 
 // --- Oyun mantığı (çizim yapmaz) ---
 
@@ -144,12 +156,13 @@ function yenidenBaslat() {
   bitti = false;
   hamleSayisi = 0;
   kayma = null;
+  carpma = null;
   siradakiYon = null;
 }
 
 // İlk leveller seviyeler.js'te hazır, sonrasını uretici.js üretir
 function seviyeyiGetir(no) {
-  if (hazirSeviye && hazirSeviye.no === no) return hazirSeviye.seviye;
+  if (hazirSeviyeler.get(no)) return hazirSeviyeler.get(no);
   const s = no <= SEVIYELER.length ? SEVIYELER[no - 1] : seviyeUret(no);
   // Hedef önceden hesaplandıysa hedefler.js'ten, yoksa hızlı aramadan gelir
   const hazirHedef = HEDEFLER[no - 1];
@@ -222,9 +235,10 @@ function kazandiMi() {
   return harita.every((satir) => !satir.includes(BOS));
 }
 
+// zaman: kaymanın başladığı an (milisaniye).
 // Top duruyorsa kaymayı başlatır, kayıyorsa yönü hafızaya alır.
 // Yeni bir kayma başladıysa true döndürür.
-function hareketEt(yon) {
+function hareketEt(yon, zaman) {
   if (bitti) return false;
   if (kayma) {
     siradakiYon = yon; // top durunca kullanılacak; eskisinin yerine geçer
@@ -244,41 +258,50 @@ function hareketEt(yon) {
   if (mesafe === 0) return false;
 
   hamleSayisi++;
-  kayma = { yon, mesafe, baslangic: { ...oyuncu }, gidilen: 0, boyanan: 0 };
+  kayma = { yon, mesafe, baslangic: { ...oyuncu }, sure: kaymaSuresi(mesafe), baslama: zaman, boyanan: 0, gidilen: 0 };
   return true;
 }
 
-// Topu geçen süre kadar ilerletir.
-// Top bu adımda duvara çarptıysa çarptığı yönü, çarpmadıysa null döndürür.
-function kaymayiIlerlet(saniye) {
-  const { yon, mesafe, baslangic } = kayma;
+function kaymaSuresi(mesafe) {
+  return Math.max(EN_KISA_KAYMA, (mesafe / HIZ) * 1000);
+}
 
-  // yol = hız x zaman, ama hedefi aşma
-  kayma.gidilen = Math.min(kayma.gidilen + kareHizi * saniye, mesafe);
-  oyuncu.satir = baslangic.satir + yon.satir * kayma.gidilen;
-  oyuncu.sutun = baslangic.sutun + yon.sutun * kayma.gidilen;
+// Topu verilen anda olması gereken yere koyar. Duvara vardıysa true döndürür.
+function kaymayiIlerlet(zaman) {
+  const { yon, mesafe, baslangic, sure, baslama } = kayma;
 
-  // Topun merkezinin girdiği kareleri boya. Yavaş ekranda top bir adımda
-  // birkaç kare geçebilir; döngü sayesinde hiçbiri atlanmaz.
-  while (kayma.boyanan < Math.round(kayma.gidilen)) {
+  // Hız kayma boyunca sabittir: top hemen kalkar, duvara yavaşlamadan çarpar
+  const oran = Math.min(1, Math.max(0, (zaman - baslama) / sure));
+  const durdu = oran === 1;
+  const gidilen = mesafe * oran;
+  oyuncu.satir = baslangic.satir + yon.satir * gidilen;
+  oyuncu.sutun = baslangic.sutun + yon.sutun * gidilen;
+
+  kayma.gidilen = gidilen;
+
+  // Topun tamamen yerleştiği kareleri boya; girmekte olduğu karenin geçilen
+  // kısmını boyaUcunuCiz gösterir. Yavaş ekranda top bir adımda birkaç kare
+  // geçebilir; döngü sayesinde hiçbiri atlanmaz.
+  while (kayma.boyanan < Math.floor(gidilen)) {
     kayma.boyanan++;
     const satir = baslangic.satir + yon.satir * kayma.boyanan;
     const sutun = baslangic.sutun + yon.sutun * kayma.boyanan;
     harita[satir][sutun] = BOYALI;
   }
 
-  if (kayma.gidilen === mesafe) {
-    kayma = null; // top durdu
+  if (durdu) {
+    kayma = null;
     bitti = kazandiMi();
-
-    // Hafızadaki yönü boşalt ve beklemeden o yöne kay.
-    // Bölüm bittiyse hareketEt hiçbir şey yapmaz.
-    const yeniYon = siradakiYon;
-    siradakiYon = null;
-    if (yeniYon) hareketEt(yeniYon);
-    return yon;
   }
-  return null;
+  return durdu;
+}
+
+// Hafızadaki yönü boşaltır ve verilen andan başlayarak o yöne kayar.
+// Bölüm bittiyse hareketEt hiçbir şey yapmaz.
+function hafizadakiYoneKay(zaman) {
+  const yon = siradakiYon;
+  siradakiYon = null;
+  if (yon) hareketEt(yon, zaman);
 }
 
 // --- Çizim (oyunun durumunu değiştirmez) ---
@@ -305,10 +328,6 @@ function boyutlandir() {
   const yogunluk = window.devicePixelRatio || 1;
   kare = kareBoyutu(harita, yogunluk);
 
-  // Büyük haritada kareler küçülür. Top ekranda yavaşlamasın diye
-  // saniyede geçtiği kare sayısını aynı oranda artır.
-  kareHizi = (HIZ * kareBoyutu(SEVIYELER[0].harita, yogunluk)) / kare;
-
   canvas.width = harita[0].length * kare;
   canvas.height = harita.length * kare;
   canvas.style.width = canvas.width / yogunluk + "px";
@@ -318,7 +337,7 @@ function boyutlandir() {
   const altKenar = (canvas.height - kare) / yogunluk;
   document.getElementById("sayac").style.top = altKenar + "px";
 
-  zeminiHazirla();
+  resimleriHazirla();
 }
 
 // Verilen koşula uyan bütün kareleri tek bir şekilde toplar
@@ -333,12 +352,12 @@ function karelerinYolu(uygunMu) {
 }
 
 // Yan yana iki yol karesinin arasına ince bir çizgi koyar
-function cizgileriHazirla() {
+function cizgilerinYolu() {
   const kalinlik = Math.max(1, Math.round(kare * 0.025));
   const kayma = Math.floor(kalinlik / 2); // çizgi iki karenin tam arasında dursun
   const yolMu = (satir, sutun) => harita[satir][sutun] !== DUVAR;
 
-  cizgiler = new Path2D();
+  const cizgiler = new Path2D();
   for (let satir = 1; satir < harita.length; satir++) {
     for (let sutun = 1; sutun < harita[0].length; sutun++) {
       if (!yolMu(satir, sutun)) continue;
@@ -348,15 +367,30 @@ function cizgileriHazirla() {
       if (yolMu(satir - 1, sutun)) cizgiler.rect(x, y - kayma, kare, kalinlik);
     }
   }
+  return cizgiler;
 }
 
-// Gölge çizmek yavaştır ve yol hiç değişmez. Bu yüzden zemin bir kez
-// ayrı bir canvas'a çizilir, her karede hazır resim kopyalanır.
-function zeminiHazirla() {
+function resimleriHazirla() {
+  const yol = karelerinYolu((deger) => deger !== DUVAR);
+  const cizgiler = cizgilerinYolu();
+  zeminiHazirla(yol, cizgiler);
+
+  boyaliZemin.width = canvas.width;
+  boyaliZemin.height = canvas.height;
+  const b = boyaliZemin.getContext("2d");
+  b.fillStyle = tema.boyali;
+  b.fill(yol);
+  b.fillStyle = RENKLER.cizgi;
+  b.fill(cizgiler);
+
+  topuHazirla();
+  iziHazirla();
+}
+
+function zeminiHazirla(yol, cizgiler) {
   zemin.width = canvas.width;
   zemin.height = canvas.height;
   const z = zemin.getContext("2d");
-  const yol = karelerinYolu((deger) => deger !== DUVAR);
 
   z.save();
   z.translate(0, Math.round(kare * 0.09));
@@ -369,63 +403,88 @@ function zeminiHazirla() {
 
   z.fillStyle = tema.yol;
   z.fill(yol);
-
-  cizgileriHazirla();
+  z.fillStyle = RENKLER.cizgi;
+  z.fill(cizgiler);
 }
 
 function haritayiCiz() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(zemin, 0, 0);
-  ctx.fillStyle = tema.boyali;
-  ctx.fill(karelerinYolu((deger) => deger === BOYALI));
-  ctx.fillStyle = RENKLER.cizgi; // boyanın üstünde de görünsün diye en son
-  ctx.fill(cizgiler);
+  for (let satir = 1; satir < harita.length - 1; satir++) {
+    for (let sutun = 1; sutun < harita[0].length - 1; sutun++) {
+      if (harita[satir][sutun] !== BOYALI) continue;
+      const x = sutun * kare;
+      const y = satir * kare;
+      ctx.drawImage(boyaliZemin, x, y, kare, kare, x, y, kare, kare);
+    }
+  }
 }
 
-// Kare cinsinden konumda daire çizer (yarım kare eklemek ortaya getirir)
-function daire(satir, sutun, yaricap) {
-  ctx.beginPath();
-  ctx.arc((sutun + 0.5) * kare, (satir + 0.5) * kare, yaricap, 0, Math.PI * 2);
-  ctx.fill();
+// Boya topla birlikte aksın: girilen karenin yalnızca topun önüne kadar olan
+// kısmı boyanır. Kare bir anda boyansaydı hareket kare kare ilerler görünürdü.
+function boyaUcunuCiz() {
+  if (!kayma) return;
+  const { yon, baslangic, boyanan, gidilen } = kayma;
+  const dolu = (gidilen - boyanan) * kare;
+  if (dolu <= 0) return;
+  const satir = baslangic.satir + yon.satir * (boyanan + 1);
+  const sutun = baslangic.sutun + yon.sutun * (boyanan + 1);
+  if (harita[satir][sutun] === BOYALI) return;
+  const en = yon.sutun ? dolu : kare;
+  const boy = yon.satir ? dolu : kare;
+  // Sola ve yukarı giderken karenin sağından ve altından dolmaya başlar
+  const x = sutun * kare + (yon.sutun < 0 ? kare - dolu : 0);
+  const y = satir * kare + (yon.satir < 0 ? kare - dolu : 0);
+  ctx.drawImage(boyaliZemin, x, y, en, boy, x, y, en, boy);
 }
 
 // Bir andan bu yana ne kadar sönmüş? 1: yeni, 0: tamamen söndü
 function tazelik(zaman, sure) {
-  return Math.max(0, 1 - (oncekiZaman - zaman) / sure);
+  return Math.max(0, 1 - (kareZamani - zaman) / sure);
 }
 
-// Her kayma düz bir şerittir: topa yakın ucu geniş ve belirgin,
-// eski ucu ince ve saydam
+// İz solda (sönmüş uç) ince ve saydam, sağda (taze uç) geniş ve belirgindir
+function iziHazirla() {
+  izResmi.width = 256;
+  izResmi.height = Math.ceil(IZ_GENISLIGI * kare);
+  const z = izResmi.getContext("2d");
+  const { width, height } = izResmi;
+  const gecisRengi = z.createLinearGradient(0, 0, width, 0);
+  gecisRengi.addColorStop(0, saydam(tema.isik, 0));
+  gecisRengi.addColorStop(1, saydam(tema.isik, IZ_GUCU));
+  z.fillStyle = gecisRengi;
+  z.beginPath();
+  z.moveTo(0, height / 2);
+  z.lineTo(width, 0);
+  z.lineTo(width, height);
+  z.fill();
+}
+
+// Her şerit için izResmi'nin iki ucun tazeliği arasında kalan parçası,
+// şeridin yönüne döndürülüp boyuna uzatılarak kopyalanır
 function iziCiz() {
-  for (const { bas, son } of iz) {
+  const sonmeAni = kareZamani - IZ_SURESI;
+  for (const serit of iz) {
+    if (serit.sonZaman <= sonmeAni) continue;
+    const { basSatir, basSutun, basZaman, sonSatir, sonSutun, sonZaman } = serit;
+
     // Şeridin tamamen sönmüş kısmını atla
-    const sonmeAni = oncekiZaman - IZ_SURESI;
-    const sure = son.zaman - bas.zaman;
-    const atla = sure > 0 ? Math.max(0, (sonmeAni - bas.zaman) / sure) : 0;
-    const x1 = (bas.sutun + (son.sutun - bas.sutun) * atla + 0.5) * kare;
-    const y1 = (bas.satir + (son.satir - bas.satir) * atla + 0.5) * kare;
-    const x2 = (son.sutun + 0.5) * kare;
-    const y2 = (son.satir + 0.5) * kare;
-    const uzunluk = Math.hypot(x2 - x1, y2 - y1);
+    const sure = sonZaman - basZaman;
+    const atla = sure > 0 ? Math.max(0, (sonmeAni - basZaman) / sure) : 0;
+    const x = (basSutun + (sonSutun - basSutun) * atla + 0.5) * kare;
+    const y = (basSatir + (sonSatir - basSatir) * atla + 0.5) * kare;
+    const dx = (sonSutun + 0.5) * kare - x;
+    const dy = (sonSatir + 0.5) * kare - y;
+    const uzunluk = Math.abs(dx) + Math.abs(dy); // şerit hep yatay ya da dikey
     if (uzunluk < 1) continue;
 
-    const g1 = tazelik(Math.max(bas.zaman, sonmeAni), IZ_SURESI);
-    const g2 = tazelik(son.zaman, IZ_SURESI);
-    // Şeride dik yön; uçların yarı genişliği tazelikle orantılı
-    const dx = (-(y2 - y1) / uzunluk) * (IZ_GENISLIGI / 2) * kare;
-    const dy = ((x2 - x1) / uzunluk) * (IZ_GENISLIGI / 2) * kare;
-
-    const gecisRengi = ctx.createLinearGradient(x1, y1, x2, y2);
-    gecisRengi.addColorStop(0, saydam(tema.isik, IZ_GUCU * g1));
-    gecisRengi.addColorStop(1, saydam(tema.isik, IZ_GUCU * g2));
-    ctx.fillStyle = gecisRengi;
-    ctx.beginPath();
-    ctx.moveTo(x1 + dx * g1, y1 + dy * g1);
-    ctx.lineTo(x2 + dx * g2, y2 + dy * g2);
-    ctx.lineTo(x2 - dx * g2, y2 - dy * g2);
-    ctx.lineTo(x1 - dx * g1, y1 - dy * g1);
-    ctx.fill();
+    const { width, height } = izResmi;
+    const sol = tazelik(Math.max(basZaman, sonmeAni), IZ_SURESI) * width;
+    const sag = tazelik(sonZaman, IZ_SURESI) * width;
+    ctx.setTransform(dx / uzunluk, dy / uzunluk, -dy / uzunluk, dx / uzunluk, x, y);
+    ctx.drawImage(izResmi, sol, 0, sag - sol, height, 0, -height / 2, uzunluk, height);
   }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 // Dalganın ulaştığı kareler kısa süre aydınlanıp söner
@@ -433,7 +492,7 @@ function dalgayiCiz() {
   if (!dalga) return;
   ctx.fillStyle = tema.isik;
   for (const { satir, sutun, zaman } of dalga.kareler) {
-    const oran = (oncekiZaman - zaman) / DALGA_AYDINLANMA_SURESI;
+    const oran = (kareZamani - zaman) / DALGA_AYDINLANMA_SURESI;
     if (oran <= 0 || oran >= 1) continue;
     ctx.globalAlpha = DALGA_GUCU * Math.sin(Math.PI * oran); // yumuşak artıp azalır
     ctx.fillRect(sutun * kare, satir * kare, kare, kare);
@@ -445,7 +504,8 @@ function tozlariCiz() {
   ctx.fillStyle = tema.isik;
   for (const toz of tozlar) {
     const guc = tazelik(toz.zaman, TOZ_OMRU);
-    const saniye = (oncekiZaman - toz.zaman) / 1000;
+    if (guc === 0) continue;
+    const saniye = (kareZamani - toz.zaman) / 1000;
     const boy = toz.boy * kare;
     ctx.globalAlpha = TOZ_GUCU * guc;
     ctx.fillRect(
@@ -458,40 +518,73 @@ function tozlariCiz() {
   ctx.globalAlpha = 1;
 }
 
-function topuCiz() {
-  const x = (oyuncu.sutun + 0.5) * kare;
-  const y = (oyuncu.satir + 0.5) * kare;
-  const r = kare * 0.34;
+// Top ve gölgesi topResmi'nin ortasına çizilir
+function topuHazirla() {
+  topResmi.width = 2 * kare;
+  topResmi.height = 2 * kare;
+  const z = topResmi.getContext("2d");
+  const x = kare;
+  const y = kare;
+  const r = kare * TOP_YARICAPI;
+  const daire = (dx, dy, yaricap) => {
+    z.beginPath();
+    z.arc(dx, dy, yaricap, 0, Math.PI * 2);
+    z.fill();
+  };
 
   // Zemine düşen gölge: ışık sol üstten geldiği için sağ altta
   const gx = x + r * 0.28;
   const gy = y + r * 0.34;
-  const golge = ctx.createRadialGradient(gx, gy, r * 0.55, gx, gy, r * 1.15);
+  const golge = z.createRadialGradient(gx, gy, r * 0.55, gx, gy, r * 1.15);
   golge.addColorStop(0, RENKLER.topGolgesi);
   golge.addColorStop(1, "rgba(0, 0, 0, 0)");
-  ctx.fillStyle = golge;
-  daire(oyuncu.satir + (gy - y) / kare, oyuncu.sutun + (gx - x) / kare, r * 1.15);
+  z.fillStyle = golge;
+  daire(gx, gy, r * 1.15);
 
   // Küre: ışığın vurduğu noktadan uzaklaştıkça koyulaşır
   const ix = x - r * 0.38;
   const iy = y - r * 0.42;
-  const govde = ctx.createRadialGradient(ix, iy, 0, ix, iy, r * 1.57);
+  const govde = z.createRadialGradient(ix, iy, 0, ix, iy, r * 1.57);
   govde.addColorStop(0, RENKLER.topIsik);
   govde.addColorStop(0.4, RENKLER.topOrta);
   govde.addColorStop(0.78, RENKLER.topKoyu);
   govde.addColorStop(1, RENKLER.topKenar);
-  ctx.fillStyle = govde;
-  daire(oyuncu.satir, oyuncu.sutun, r);
+  z.fillStyle = govde;
+  daire(x, y, r);
 
   // Küçük, net parlama: hafif eğik bir elips
-  ctx.beginPath();
-  ctx.ellipse(ix, iy, r * 0.13, r * 0.085, -Math.PI / 4, 0, Math.PI * 2);
-  ctx.fillStyle = RENKLER.topParlama;
-  ctx.fill();
+  z.beginPath();
+  z.ellipse(ix, iy, r * 0.13, r * 0.085, -Math.PI / 4, 0, Math.PI * 2);
+  z.fillStyle = RENKLER.topParlama;
+  z.fill();
+}
+
+// Konum piksele yuvarlanmaz; yuvarlansaydı top titreyerek ilerlerdi
+function topuCiz() {
+  const x = (oyuncu.sutun + 0.5) * kare;
+  const y = (oyuncu.satir + 0.5) * kare;
+  const oran = carpma && !kayma ? (kareZamani - carpma.zaman) / EZILME_SURESI : 1;
+  if (oran < 0 || oran >= 1) {
+    ctx.drawImage(topResmi, x - kare, y - kare);
+    return;
+  }
+
+  // Önce ezilir (artı), sonra hafif uzar (eksi), sonunda sıfıra iner
+  const ezilme = EZILME_GUCU * 1.6 * Math.sin(2 * Math.PI * oran) * (1 - oran) ** 1.5;
+  const { yon } = carpma;
+  const boyuna = 1 - ezilme;
+  const enine = 1 + ezilme * 0.5;
+  const kayik = Math.max(0, ezilme) * TOP_YARICAPI * kare; // duvara dayalı kalsın
+  const enX = yon.sutun ? boyuna : enine;
+  const enY = yon.satir ? boyuna : enine;
+  ctx.setTransform(enX, 0, 0, enY, x + yon.sutun * kayik, y + yon.satir * kayik);
+  ctx.drawImage(topResmi, -kare, -kare);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 function ciz() {
   haritayiCiz();
+  boyaUcunuCiz();
   dalgayiCiz();
   iziCiz();
   topuCiz(); // top haritanın üstünde görünsün diye sonra çizilir
@@ -499,22 +592,37 @@ function ciz() {
   sayaciYaz();
 }
 
+// Yalnızca bir şey değiştiyse yazar. Aynısını yazmak bile tarayıcıya sayfa
+// düzenini yeniden hesaplatır; her karede olursa top kayarken kareler atlanır.
+const yazilan = { hamle: null, hedef: null, tuttu: null };
+const hamleYazisi = document.getElementById("hamleSayisi");
+const hedefYazisi = document.getElementById("hedefSayisi");
+const hedefKutusu = document.getElementById("hedef");
 function sayaciYaz() {
-  document.getElementById("hamleSayisi").textContent = hamleSayisi;
-  document.getElementById("hedefSayisi").textContent = hedef;
-  document.getElementById("hedef").classList.toggle("tuttu", hedefTuttuMu());
+  const tuttu = hedefTuttuMu();
+  if (yazilan.hamle !== hamleSayisi) hamleYazisi.textContent = yazilan.hamle = hamleSayisi;
+  if (yazilan.hedef !== hedef) hedefYazisi.textContent = yazilan.hedef = hedef;
+  if (yazilan.tuttu !== tuttu) hedefKutusu.classList.toggle("tuttu", (yazilan.tuttu = tuttu));
 }
 
 // --- Efektler: iz, toz, dalga ---
 
 // Top bu adımda ilerledi: sürdürdüğü şeridi uzat, yeni kaymaysa yeni şerit aç
-function izeEkle(suren, baslamaZamani, zaman) {
-  let serit = iz[iz.length - 1];
-  if (!serit || serit.kayma !== suren) {
-    serit = { kayma: suren, bas: { ...suren.baslangic, zaman: baslamaZamani }, tozSayisi: 0 };
-    iz.push(serit);
+function izeEkle(suren, zaman) {
+  let serit = iz[izSirasi];
+  if (serit.kayma !== suren) {
+    izSirasi = (izSirasi + 1) % iz.length;
+    serit = iz[izSirasi];
+    serit.kayma = suren;
+    serit.basSatir = suren.baslangic.satir;
+    serit.basSutun = suren.baslangic.sutun;
+    serit.basZaman = suren.baslama;
+    serit.tozSayisi = 0;
   }
-  serit.son = { satir: oyuncu.satir, sutun: oyuncu.sutun, zaman };
+  serit.sonSatir = oyuncu.satir;
+  serit.sonSutun = oyuncu.sutun;
+  serit.sonZaman = zaman;
+  efektBitisi = Math.max(efektBitisi, zaman + IZ_SURESI);
 
   // Boyanan her kare için topun arkasında, yana doğru süzülen toz
   while (serit.tozSayisi < suren.boyanan * IZ_TOZU) {
@@ -532,8 +640,15 @@ function izeEkle(suren, baslamaZamani, zaman) {
 
 // Konum kare, hız kare/saniye cinsinden. Pencere boyutu değişse de bozulmaz.
 function tozEkle(satir, sutun, satirHizi, sutunHizi, zaman) {
-  const boy = TOZ_BOYU * (0.6 + 0.4 * Math.random());
-  tozlar.push({ satir, sutun, satirHizi, sutunHizi, boy, zaman });
+  tozSirasi = (tozSirasi + 1) % tozlar.length;
+  const toz = tozlar[tozSirasi]; // en eskisinin yerine geçer
+  toz.satir = satir;
+  toz.sutun = sutun;
+  toz.satirHizi = satirHizi;
+  toz.sutunHizi = sutunHizi;
+  toz.boy = TOZ_BOYU * (0.6 + 0.4 * Math.random());
+  toz.zaman = zaman;
+  efektBitisi = Math.max(efektBitisi, zaman + TOZ_OMRU);
 }
 
 // Her yol karesine, topa uzaklığına göre bir aydınlanma zamanı verir
@@ -551,23 +666,20 @@ function dalgayiBaslat(zaman) {
   dalga = { kareler, bitis: zaman + DALGA_YAYILMA_SURESI + DALGA_AYDINLANMA_SURESI };
 }
 
-// Efektleri ilerletir, sönenleri siler
-function efektleriIlerlet(zaman) {
-  if (dalga) {
-    for (const k of dalga.kareler) {
-      if (k.tozlandi || zaman < k.zaman) continue;
-      k.tozlandi = true;
-      const sayi = 1 + Math.floor(Math.random() * DALGA_TOZU_EN_COK);
-      for (let i = 0; i < sayi; i++) {
-        const satir = k.satir + 0.2 + 0.5 * Math.random();
-        const sutun = k.sutun + 0.15 + 0.7 * Math.random();
-        tozEkle(satir, sutun, -1.5 - Math.random(), 0, zaman); // yukarı süzülür
-      }
+// Dalganın ulaştığı karelerden toz kaldırır, bitince dalgayı siler
+function dalgayiIlerlet(zaman) {
+  if (!dalga) return;
+  for (const k of dalga.kareler) {
+    if (k.tozlandi || zaman < k.zaman) continue;
+    k.tozlandi = true;
+    const sayi = 1 + Math.floor(Math.random() * DALGA_TOZU_EN_COK);
+    for (let i = 0; i < sayi; i++) {
+      const satir = k.satir + 0.2 + 0.5 * Math.random();
+      const sutun = k.sutun + 0.15 + 0.7 * Math.random();
+      tozEkle(satir, sutun, -1.5 - Math.random(), 0, zaman); // yukarı süzülür
     }
-    if (zaman >= dalga.bitis) dalga = null;
   }
-  iz = iz.filter((serit) => zaman - serit.son.zaman < IZ_SURESI);
-  tozlar = tozlar.filter((toz) => zaman - toz.zaman < TOZ_OMRU);
+  if (zaman >= dalga.bitis) dalga = null;
 }
 
 // --- Animasyon döngüsü ---
@@ -575,64 +687,61 @@ function efektleriIlerlet(zaman) {
 function animasyonuBaslat() {
   // Önceki kaymanın izi veya tozu hâlâ sönüyorsa döngü zaten çalışıyordur
   if (animasyonId !== null) return;
-  oncekiZaman = null;
   animasyonId = requestAnimationFrame(animasyonKaresi);
 }
 
 function animasyonuDurdur() {
-  if (sarsinti) sarsinti.cancel();
   cancelAnimationFrame(animasyonId);
   animasyonId = null;
-  iz = [];
-  tozlar = [];
+  for (const serit of iz) serit.sonZaman = -Infinity;
+  for (const toz of tozlar) toz.zaman = -Infinity;
+  efektBitisi = 0;
   dalga = null;
 }
 
 // Tarayıcı bunu her ekran yenilemesinde çağırır; zaman milisaniyedir
 function animasyonKaresi(zaman) {
-  // İlk karede önceki zaman yoktur, geçen süre 0 sayılır
-  const onceki = oncekiZaman === null ? zaman : oncekiZaman;
-  oncekiZaman = zaman;
+  kareZamani = zaman;
 
-  if (kayma) {
-    const suren = kayma; // ilerletince yerine yeni kayma geçmiş olabilir
-    const carpma = kaymayiIlerlet((zaman - onceki) / 1000);
-    izeEkle(suren, onceki, zaman);
-    if (carpma) carpmaHissiVer(carpma);
+  // Bir kayma iki ekran karesinin arasında biterse sıradaki tam o anda başlamış
+  // sayılır; böylece art arda kaymalarda duvarda hiç süre kaybolmaz
+  while (kayma) {
+    const suren = kayma;
+    const bitis = suren.baslama + suren.sure;
+    const durdu = kaymayiIlerlet(zaman);
+    izeEkle(suren, Math.max(suren.baslama, Math.min(zaman, bitis)));
+    if (!durdu) break;
+    carpma = { yon: suren.yon, zaman: bitis };
+    efektBitisi = Math.max(efektBitisi, bitis + EZILME_SURESI);
+    titret();
+    hafizadakiYoneKay(bitis);
   }
   if (bitti && !gecis) {
     hedefiDegerlendir();
     dalgayiBaslat(zaman);
     gecisiBaslat();
   }
-  efektleriIlerlet(zaman);
+  dalgayiIlerlet(zaman);
   ciz();
 
   // Top dursa da efektler sönene kadar devam et
-  const devam = kayma || dalga || iz.length > 0 || tozlar.length > 0;
+  const devam = kayma || dalga || zaman < efektBitisi;
   animasyonId = devam ? requestAnimationFrame(animasyonKaresi) : null;
 }
 
-// Tahtayı çarpma yönünde çok kısa iter; sonra hafifçe geri teper ve durur
-function carpmaHissiVer(yon) {
-  const it = (oran) => {
-    const x = yon.sutun * SARSILMA_MIKTARI * oran;
-    const y = yon.satir * SARSILMA_MIKTARI * oran;
-    return { transform: `translate(${x}px, ${y}px)` };
-  };
-  if (sarsinti) sarsinti.cancel();
-  sarsinti = canvas.animate(
-    [it(0), { ...it(1), offset: 0.3 }, { ...it(-0.3), offset: 0.7 }, it(0)],
-    { duration: SARSILMA_SURESI, easing: "ease-out" }
-  );
-
-  if (navigator.vibrate) navigator.vibrate(TITRESIM_SURESI);
+// Yalnızca dokunmatikte ve ilk dokunuştan sonra. Tarayıcı, sayfaya hiç
+// dokunulmadan istenen titreşimi engeller ve her seferinde konsola hata yazar.
+let dokunuldu = false;
+function titret() {
+  if (dokunuldu && navigator.vibrate) navigator.vibrate(TITRESIM_SURESI);
 }
 
 // --- Level geçişi ---
 
 // 1. aşama: haritada bitiş dalgası yayılır, sonunda eski harita söner
 function gecisiBaslat() {
+  // Bir level önden üret: geçişte top durur, işçi oyunla işlemci yarışına girmez
+  arkadaHazirla(seviyeNo + 2);
   gecis = {
     asama: "dalga",
     zamanlayicilar: [
@@ -666,9 +775,7 @@ function isciyiKur() {
       };
     `;
     isci = new Worker(URL.createObjectURL(new Blob([kod])));
-    isci.onmessage = ({ data }) => {
-      if (data.no === seviyeNo + 1) hazirSeviye = data;
-    };
+    isci.onmessage = ({ data }) => hazirSeviyeler.set(data.no, data.seviye);
     isci.onerror = () => (isci = null);
   } catch {
     isci = null; // desteklenmiyorsa level geçiş sırasında üretilir
@@ -676,15 +783,15 @@ function isciyiKur() {
 }
 
 function arkadaHazirla(no) {
-  if (!isci || no <= SEVIYELER.length) return;
+  if (!isci || no <= SEVIYELER.length || hazirSeviyeler.has(no)) return;
+  hazirSeviyeler.set(no, null); // istendi, henüz gelmedi
   const hazirHedef = HEDEFLER[no - 1];
   isci.postMessage({ no, hazirHedef: hazirHedef && hazirHedef.cozum.length });
 }
 
 function siradakiniHazirla() {
   const no = seviyeNo + 1;
-  if (hazirSeviye && hazirSeviye.no === no) return;
-  hazirSeviye = { no, seviye: seviyeyiGetir(no) };
+  if (!hazirSeviyeler.get(no)) hazirSeviyeler.set(no, seviyeyiGetir(no));
 }
 
 // Üstteki sayı: eskisi yukarı kayıp çıkar, yenisi alttan gelir
@@ -745,7 +852,7 @@ function gecisiHizlandir() {
 // Klavye de parmak da topu buradan yönlendirir; tuş hafızası ikisinde de aynıdır
 function yonVer(yon) {
   if (gecis) return; // level geçişinde yön verilmez
-  if (hareketEt(yon)) animasyonuBaslat();
+  if (hareketEt(yon, performance.now())) animasyonuBaslat();
 }
 
 // --- Tema ---
@@ -791,6 +898,7 @@ function seviyeyiAc(no) {
   animasyonuDurdur();
   seviyeNo = no;
   seviye = seviyeyiGetir(no);
+  for (const eski of hazirSeviyeler.keys()) if (eski <= no) hazirSeviyeler.delete(eski);
   hedef = hedefiBul(no);
   seviyeyiKaydet(no);
   temayiUygula(no);
@@ -878,6 +986,7 @@ function parmakKalkti(olay) {
 
 document.addEventListener("pointermove", parmakIlerledi);
 document.addEventListener("pointerup", (olay) => {
+  if (olay.pointerType !== "mouse") dokunuldu = true;
   parmakIlerledi(olay); // çok hızlı kaydırmada son hareket burada gelebilir
   parmakKalkti(olay);
 });
