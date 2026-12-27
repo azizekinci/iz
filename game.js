@@ -12,9 +12,11 @@ const MESAJLAR = [
   "Devam!",
 ];
 
-// Level geçişinin süreleri (milisaniye), toplam 1,2 saniye
-const MESAJ_SURESI = 850; // mesajın girmesi, durması ve çıkması
+// Level geçişinin süreleri (milisaniye), toplam 2 saniye
+const MESAJ_KAYMA_SURESI = 325; // mesajın girişi, çıkışı da aynı sürer
+const MESAJ_DURMA_SURESI = 1000; // mesajın ortada durması
 const HARITA_GELIS_SURESI = 350; // yeni haritanın belirmesi
+const MESAJ_SURESI = 2 * MESAJ_KAYMA_SURESI + MESAJ_DURMA_SURESI;
 
 // Oyundaki bütün renkler. CSS de bunları kullanır: --arkaplan, --yazi ...
 const RENKLER = {
@@ -374,6 +376,10 @@ function gecisiBaslat() {
   const mesaj = document.getElementById("mesaj");
   mesaj.textContent = mesajSec();
 
+  // Mesajın durmaya ve çıkmaya başladığı anlar (0 ile 1 arası oran)
+  const durma = MESAJ_KAYMA_SURESI / MESAJ_SURESI;
+  const cikma = 1 - durma;
+
   gecis = {
     asama: "mesaj",
     zamanlayicilar: [
@@ -385,8 +391,8 @@ function gecisiBaslat() {
       mesaj.animate(
         [
           { transform: "translateX(100%)", easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
-          { transform: "translateX(0)", offset: 0.35 },
-          { transform: "translateX(0)", offset: 0.65, easing: "cubic-bezier(0.7, 0, 0.84, 0)" },
+          { transform: "translateX(0)", offset: durma },
+          { transform: "translateX(0)", offset: cikma, easing: "cubic-bezier(0.7, 0, 0.84, 0)" },
           { transform: "translateX(-100%)" },
         ],
         { duration: MESAJ_SURESI }
@@ -395,8 +401,8 @@ function gecisiBaslat() {
       canvas.animate(
         [
           { opacity: 1 },
-          { opacity: 0.25, offset: 0.3 },
-          { opacity: 0.25, offset: 0.65 },
+          { opacity: 0.25, offset: durma },
+          { opacity: 0.25, offset: cikma },
           { opacity: 0 },
         ],
         { duration: MESAJ_SURESI, fill: "forwards" }
