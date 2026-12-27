@@ -14,9 +14,11 @@
       flex-direction: column;
       overflow: hidden;
       background: var(--arkaplan);
-      transition: background-color 1.2s ease; /* tema değişirken */
       color: var(--yazi);
-      font-family: "Segoe UI", system-ui, sans-serif;
+      /* tema değişirken */
+      transition: background-color var(--temaGecisi) ease, color var(--temaGecisi) ease;
+      font-family: Bahnschrift, "Segoe UI Semibold", system-ui, sans-serif;
+      text-transform: uppercase;
     }
 
     header {
@@ -31,9 +33,10 @@
 
     h1 {
       margin: 0;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 400;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.3em;
+      margin-right: -0.3em; /* son harfin boşluğu yazıyı ortadan kaydırmasın */
     }
 
     #yeniden {
@@ -63,19 +66,22 @@
       align-items: center;
     }
 
-    /* Beklerken ekranın solunda gizlidir; hareketini game.js verir */
+    /* Ekranı boydan boya geçen bant: yazı, boyalı karelerin üstünde de okunur.
+       Beklerken ekranın solunda gizlidir; hareketini game.js verir. */
     #mesaj {
       position: fixed;
       inset: 0;
+      margin: auto 0;
+      height: 2.6em;
       display: flex;
       justify-content: center;
       align-items: center;
-      margin: 0;
       transform: translateX(-100%);
-      font-size: clamp(26px, 6vw, 48px);
+      background: var(--arkaplan);
+      font-size: clamp(22px, 5vw, 38px);
       font-weight: 400;
-      letter-spacing: 0.04em;
-      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+      letter-spacing: 0.4em;
+      text-indent: 0.4em; /* son harfin boşluğunu dengeler */
       white-space: nowrap;
       pointer-events: none;
     }
