@@ -1,6 +1,10 @@
-// Topun hızı her kaymada aynıdır (saniyede kare)
-const HIZ = 40;
-const EN_KISA_KAYMA = 60; // 1 karelik kayma bile görülebilsin (milisaniye)
+// Kayma süresi (milisaniye). Kısa kaymalarda hız hep aynıdır, uzun kaymalarda
+// top daha hızlı gider: 1 kare 45, 5 kare 167, 8 kare 194, 12 kare 230.
+// Bir kaymanın içinde hız değişmez.
+const EN_KISA_KAYMA = 45;
+const KARE_SURESI = 33.4; // KISA_KAYMA'ya kadar kare başına
+const KISA_KAYMA = 5; // kare
+const EK_KARE_SURESI = 9; // KISA_KAYMA'dan sonraki her kare için
 
 const TOP_YARICAPI = 0.37; // kare; büyütüp küçültmek için bunu değiştir
 
@@ -23,10 +27,13 @@ const GIRIS_SONME_SURESI = 350; // Oyna / Devam et
 const GERI_TAHTA_SONME_SURESI = 300; // geri tuşu: önce tahta söner...
 const GIRIS_BELIRME_SURESI = 350; // ...sonra giriş ekranı gelir
 
-// Kaydırma (piksel)
-const ILK_YON_MESAFESI = 36; // parmak dokunduktan sonra ilk yön
-const YON_DEGISTIRME_MESAFESI = 44; // parmak kalkmadan yeni yön
-const YON_NETLIGI = 1.5; // bir eksen diğerinin en az bu katı olmalı, yoksa çapraz sayılır
+// Kaydırma
+const ILK_YON_MESAFESI = 36; // piksel; parmak dokunduktan sonra ilk yön
+const YON_DEGISTIRME_MESAFESI = 44; // piksel; parmak kalkmadan yeni yön
+const YON_PENCERESI = 90; // yön, parmağın son bu kadarlık hareketinden bulunur (milisaniye)
+const YAVAS_PARMAK = 340; // saniyede piksel; daha yavaş hareket yön değiştirmez
+const YON_NETLIGI = 1.7; // bir eksen diğerinin en az bu katı değilse çapraz sayılır
+const EN_AZ_DONUS = 30; // derece; önceki yönün eğik devamı yeni yön sayılmasın
 
 // Renk temaları: her levelde sıradakine geçilir, sonuncudan sonra başa dönülür.
 // Art arda gelenler farklı renk ailelerinden. Yazı, ışık ve kenar renkleri
@@ -286,7 +293,8 @@ function hareketEt(yon, zaman) {
 }
 
 function kaymaSuresi(mesafe) {
-  return Math.max(EN_KISA_KAYMA, (mesafe / HIZ) * 1000);
+  const kisa = Math.min(mesafe, KISA_KAYMA);
+  return Math.max(EN_KISA_KAYMA, kisa * KARE_SURESI + (mesafe - kisa) * EK_KARE_SURESI);
 }
 
 // Topu verilen anda olması gereken yere koyar. Duvara vardıysa true döndürür.
@@ -1155,57 +1163,116 @@ document.addEventListener("keydown", (olay) => {
   if (!olay.repeat) yonVer(yon);
 });
 
-// Ekrandaki parmak: { id, yon, uc, donus }
+// Ekrandaki parmak, null ise dokunan yok:
+//   izi:   son YON_PENCERESI içindeki noktalar { x, y, t }, ilki pencerenin başı
 //   yon:   bu dokunuşta en son verilen yön, henüz yoksa null
 //   uc:    parmağın o yönde vardığı en uç nokta; geri dönüş buradan ölçülür
 //   donus: o yönde ilerlemenin bittiği nokta; yana dönüş buradan ölçülür
-// Yön yokken ikisi de dokunulan noktadır.
+//   aci:   yön verilirken parmağın gittiği açı (derece), yavaşlayınca null
 let parmak = null;
 
 document.addEventListener("pointerdown", (olay) => {
   if (olay.pointerType === "mouse" || parmak) return; // ikinci parmağı yok say
   if (girisAcikMi()) return; // giriş ekranı geçişinde başlayan kaydırma sayılmaz
   if (olay.target.closest("button, dialog")) return; // butonlar ve kutular topu oynatmasın
-  const nokta = { x: olay.clientX, y: olay.clientY };
-  parmak = { id: olay.pointerId, yon: null, uc: nokta, donus: nokta };
+  parmakDokundu(olay);
 });
 
-// Hareketin yönü; kısaysa ya da çaprazsa null (tahmin yapma, netleşmesini bekle)
-function netYon(dx, dy, enAz) {
-  const [yatay, dikey] = [Math.abs(dx), Math.abs(dy)];
-  if (yatay >= enAz && yatay >= YON_NETLIGI * dikey) return dx > 0 ? SAG : SOL;
-  if (dikey >= enAz && dikey >= YON_NETLIGI * yatay) return dy > 0 ? ASAGI : YUKARI;
-  return null;
+function parmakDokundu(olay) {
+  const nokta = { x: olay.clientX, y: olay.clientY, t: olay.timeStamp };
+  parmak = { id: olay.pointerId, izi: [nokta], yon: null, uc: nokta, donus: nokta, aci: null };
 }
 
 function parmakIlerledi(olay) {
   if (!parmak || olay.pointerId !== parmak.id) return;
-  const nokta = { x: olay.clientX, y: olay.clientY };
-  const { yon: eski, uc, donus } = parmak;
+  const nokta = { x: olay.clientX, y: olay.clientY, t: olay.timeStamp };
+  const { izi } = parmak;
+  izi.push(nokta);
+  while (izi.length > 2 && izi[1].t <= nokta.t - YON_PENCERESI) izi.shift();
 
-  let yon;
-  if (!eski) {
-    yon = netYon(nokta.x - uc.x, nokta.y - uc.y, ILK_YON_MESAFESI);
-  } else {
-    // Son yöndeki ilerleme. Uzun kaydırma tek hamledir, yalnızca noktaları taşır.
-    // Yana sapma ilerlemeden çoksa parmak dönüyordur, donus yerinde kalır.
-    const ileri = (n) => (nokta.x - n.x) * eski.sutun + (nokta.y - n.y) * eski.satir;
-    const yana = Math.abs((nokta.x - donus.x) * eski.satir + (nokta.y - donus.y) * eski.sutun);
-    if (ileri(uc) > 0) parmak.uc = nokta;
-    if (ileri(donus) > 0 && ileri(donus) >= yana) parmak.donus = nokta;
+  // Penceredeki yol: baştan en uzak köşeye, oradan şimdiye. Keskin dönüşte
+  // küçülmez, parmağın titremesi de onu uzatmaz.
+  const yol = Math.max(...izi.map((n) => uzaklik(izi[0], n) + uzaklik(n, nokta)));
+  const yavas = yol < (YAVAS_PARMAK * YON_PENCERESI) / 1000;
+  if (parmak.yon) olcumNoktalariniTasi(nokta, yavas);
 
-    const geri = eski.satir ? (eski.satir > 0 ? YUKARI : ASAGI) : eski.sutun > 0 ? SOL : SAG;
-    const n = [parmak.uc, parmak.donus].map((p) =>
-      netYon(nokta.x - p.x, nokta.y - p.y, YON_DEGISTIRME_MESAFESI)
-    );
-    if (n[0] === geri) yon = geri;
-    else if (n[1] !== eski && n[1] !== geri) yon = n[1];
-  }
+  const yon = parmaginYonu(nokta, yavas);
   if (!yon) return;
-
   parmak.yon = yon;
   parmak.uc = parmak.donus = nokta;
   yonVer(yon);
+}
+
+function uzaklik(a, b) {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+// a'dan b'ye giderken verilen yönde kaç piksel ilerlendi (geri gidildiyse eksi)
+function ilerleme(a, b, yon) {
+  return (b.x - a.x) * yon.sutun + (b.y - a.y) * yon.satir;
+}
+
+function olcumNoktalariniTasi(nokta, yavas) {
+  if (yavas) {
+    // Yavaş hareket birikmesin: noktalar parmağı geriden izler. Parmak durup
+    // hızlanırsa mesafe durduğu yerden ölçülmüş olur.
+    parmak.uc = parmak.donus = parmak.izi[0];
+    parmak.aci = null;
+    return;
+  }
+  if (parmak.aci === null) return; // yeni hızlandı: aynı yöne de yeniden kaydırılabilir
+  const { yon, uc, donus } = parmak;
+  if (ilerleme(uc, nokta, yon) > 0) parmak.uc = nokta;
+  // Yana sapma ilerlemeden çoksa parmak dönüyordur, donus yerinde kalır
+  const ileri = ilerleme(donus, nokta, yon);
+  const yana = Math.sqrt(Math.max(0, uzaklik(donus, nokta) ** 2 - ileri ** 2));
+  if (ileri > 0 && ileri >= yana) parmak.donus = nokta;
+}
+
+// Parmağın verdiği yeni yön; daha belli değilse null
+function parmaginYonu(nokta, yavas) {
+  const { izi, yon: eski, uc, donus } = parmak;
+
+  // Pencerede dönüşten önceki hareket kaldıysa onu katma. İlk yönde yavaş
+  // kaydırma da geçerlidir; o zaman dokunulan yerden beri olan harekete bak.
+  const bas = donus.t > izi[0].t || (!eski && yavas) ? donus : izi[0];
+  const dx = nokta.x - bas.x;
+  const dy = nokta.y - bas.y;
+  if (!dx && !dy) return null;
+
+  const yatay = dx > 0 ? SAG : SOL;
+  const dikey = dy > 0 ? ASAGI : YUKARI;
+  const [buyuk, kucuk] = [Math.abs(dx), Math.abs(dy)].sort((a, b) => b - a);
+  const net = buyuk >= YON_NETLIGI * kucuk;
+  const yon = net ? (buyuk === Math.abs(dx) ? yatay : dikey) : tekAcikYon(yatay, dikey);
+  if (!yon) return null;
+
+  const aci = (Math.atan2(dy, dx) * 180) / Math.PI;
+  if (parmak.aci !== null) {
+    if (yon === eski) return null; // uzun kaydırma tek hamledir
+    const fark = Math.abs(aci - parmak.aci);
+    if (Math.min(fark, 360 - fark) < EN_AZ_DONUS) return null;
+  }
+
+  // Çaprazda yol iki eksene bölünür, eksen başına daha azı yeter
+  const enAz = (eski ? YON_DEGISTIRME_MESAFESI : ILK_YON_MESAFESI) * (net ? 1 : Math.SQRT1_2);
+  const geriMi = eski && yon.satir === -eski.satir && yon.sutun === -eski.sutun;
+  if (ilerleme(geriMi ? uc : donus, nokta, yon) < enAz) return null;
+  parmak.aci = aci;
+  return yon;
+}
+
+// Çapraz hareket: topun duracağı kareden iki yönün yalnızca biri açıksa onu seçer
+function tekAcikYon(yatay, dikey) {
+  if (gecis || bitti) return null;
+  const { satir, sutun } = kayma
+    ? {
+        satir: kayma.baslangic.satir + kayma.yon.satir * kayma.mesafe,
+        sutun: kayma.baslangic.sutun + kayma.yon.sutun * kayma.mesafe,
+      }
+    : oyuncu;
+  const acik = [yatay, dikey].filter((y) => harita[satir + y.satir][sutun + y.sutun] !== DUVAR);
+  return acik.length === 1 ? acik[0] : null;
 }
 
 function parmakKalkti(olay) {
