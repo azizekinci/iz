@@ -6,15 +6,17 @@ const LOGO_KENARI = 3; // logo 3x3'lük bir halka
 const LOGO_HIZI = 9; // saniyede kare
 const LOGO_ARASI = 140; // iki kayma arası (milisaniye)
 const LOGO_BEKLEME = 350; // ilk kaymadan önce
-const GIRIS_KAPANMA_SURESI = 260;
 
 const giris = document.getElementById("giris");
 const logo = document.getElementById("logo");
 const silOnayi = document.getElementById("silOnayi");
+const tahta = document.getElementById("tahta");
 let logoId = null;
+let girisGecisi = false; // oyunla giriş ekranı arasında geçiliyor
 
+// Geçiş sürerken de true: bu sırada tuş, parmak ve butonlar yok sayılır
 function girisAcikMi() {
-  return !giris.hidden;
+  return !giris.hidden || girisGecisi;
 }
 
 // Arkadaki ikonlara Tab ile ulaşılmasın
@@ -23,38 +25,70 @@ function arkayiKilitle(kilitli) {
   document.getElementById("alan").inert = kilitli;
 }
 
-// game.js açılışta (level ve renkler hazır olunca) ve geri tuşunda çağırır
+// Giriş ekranını hazırlayıp hemen gösterir; game.js açılışta çağırır
 function girisiAc() {
-  document.querySelector(".girisSonmesi")?.remove(); // önceki kapanış hâlâ sönüyorsa
   giris.hidden = false;
   document.getElementById("bastanBasla").hidden = seviyeNo === 1;
   document.getElementById("girisSeviyesi").textContent = "Seviye " + seviyeNo;
   document.getElementById("oyna").textContent = seviyeNo > 1 ? "Devam et" : "Oyna";
   arkayiKilitle(true);
-  document.getElementById("oyna").focus({ preventScroll: true, focusVisible: false });
+  oynayaOdaklan();
   const basi = performance.now();
   const kare = (zaman) => {
     logoId = logoyuCiz(Math.max(0, zaman - basi)) ? requestAnimationFrame(kare) : null;
   };
-  logoId = requestAnimationFrame(kare);
+  kare(basi); // ilk kare hemen: logo boş görünmesin
 }
 
-function girisiKapat() {
-  if (!girisAcikMi()) return;
-  cancelAnimationFrame(logoId);
-  arkayiKilitle(false);
+function oynayaOdaklan() {
+  document.getElementById("oyna").focus({ preventScroll: true, focusVisible: false });
+}
+
+// Geri tuşu: tahta söner, oyun durdurulur, giriş ekranı belirir
+async function oyundanGiriseGec(oyunuDurdur) {
+  girisGecisi = true;
+  arkayiKilitle(true);
+  // Level geçişi sürüyorsa tahta yarı saydam olabilir, oradan devam et
+  const { opacity, transform } = getComputedStyle(tahta);
+  gecisiBitir();
+  const sonme = tahta.animate([{ opacity, transform }, { opacity: 0, transform }], {
+    duration: GERI_TAHTA_SONME_SURESI,
+    easing: "ease-in-out",
+    fill: "forwards", // giriş ekranı örtene kadar görünmez kalsın
+  });
+  await sonme.finished;
+  oyunuDurdur();
+  giris.inert = true;
+  girisiAc();
+  await giris.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration: GIRIS_BELIRME_SURESI,
+    easing: "ease-in-out",
+  }).finished;
+  sonme.cancel();
+  giris.inert = false;
+  girisGecisi = false;
+  oynayaOdaklan();
+}
+
+// Oyna / Devam et: giriş ekranı sönerken altında tahta belirir
+async function girisiKapat() {
+  if (giris.hidden || girisGecisi) return;
+  girisGecisi = true;
   document.activeElement.blur();
-  giris.hidden = true; // oyun hemen başlar, sönme yalnızca görüntüdür
-  const golge = giris.cloneNode(false);
-  golge.removeAttribute("id");
-  golge.className = "girisSonmesi";
-  golge.hidden = false;
-  document.body.append(golge);
+  giris.inert = true;
+  const sonme = giris.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: GIRIS_SONME_SURESI,
+    easing: "ease-in-out",
+    fill: "forwards",
+  });
+  await Promise.all([sonme.finished, tahtayiBelirt().finished]);
+  cancelAnimationFrame(logoId);
+  giris.hidden = true;
+  sonme.cancel();
+  giris.inert = false;
+  girisGecisi = false;
+  arkayiKilitle(false);
   animasyonuBaslat(); // ipucu oku gösteriliyorduysa sürsün
-  golge.animate([{ opacity: 1 }, { opacity: 0 }], {
-    duration: GIRIS_KAPANMA_SURESI,
-    easing: "ease-out",
-  }).onfinish = () => golge.remove();
 }
 
 // Top halkayı bir kez dolaşıp boyar. Hareket sürüyorsa true döndürür.

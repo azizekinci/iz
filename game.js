@@ -8,12 +8,25 @@ const TOP_YARICAPI = 0.37; // kare; büyütüp küçültmek için bunu değişti
 const EZILME_SURESI = 130; // milisaniye
 const EZILME_GUCU = 0.25; // çarptığı yönde en çok ne kadar kısalır
 
-// Level geçişi (milisaniye), toplam 1 saniye: önce bitiş dalgası oynar,
-// sonra yeni harita belirirken üstteki sayı yukarı kayarak değişir
-const BITIS_SURESI = 700;
-const ESKI_HARITA_SONME_SURESI = 120; // BITIS_SURESI'nin son kısmı
-const HARITA_GELIS_SURESI = 300;
+// Level geçişi (milisaniye), toplam yaklaşık 1,8 saniye: bitiş dalgası yayılır,
+// dolu tahta biraz durur, söner; yenisi belirirken üstteki sayı da döner
+const DALGA_YAYILMA_SURESI = 420; // en uzak kareye varması
+const DALGA_AYDINLANMA_SURESI = 200; // bir karenin aydınlanıp sönmesi
+const DOLU_TAHTA_BEKLEMESI = 400;
+const ESKI_TAHTA_SONME_SURESI = 250;
+const TAHTA_BELIRME_SURESI = 450; // "Devam et" deyince de aynı
+const TAHTA_BELIRME_BOYU = 0.96; // belirirken bu boydan 1'e büyür
 const TEMA_GECIS_SURESI = 300; // yeni level oynanmaya başlamadan bitsin: bütün sayfayı boyatır
+
+// Giriş ekranı ile oyun arası (milisaniye)
+const GIRIS_SONME_SURESI = 350; // Oyna / Devam et
+const GERI_TAHTA_SONME_SURESI = 300; // geri tuşu: önce tahta söner...
+const GIRIS_BELIRME_SURESI = 350; // ...sonra giriş ekranı gelir
+
+// Kaydırma (piksel)
+const ILK_YON_MESAFESI = 36; // parmak dokunduktan sonra ilk yön
+const YON_DEGISTIRME_MESAFESI = 44; // parmak kalkmadan yeni yön
+const YON_NETLIGI = 1.5; // bir eksen diğerinin en az bu katı olmalı, yoksa çapraz sayılır
 
 // Renk temaları: her levelde sıradakine geçilir, sonuncudan sonra başa dönülür.
 // Art arda gelenler farklı renk ailelerinden. Yazı, ışık ve kenar renkleri
@@ -62,10 +75,7 @@ const IZ_GUCU = 0.6; // topun hemen arkasındaki saydamlık (0 ile 1 arası)
 const IZ_GENISLIGI = 0.7; // topun yanındaki genişlik (kare)
 const IZ_TOZU = 1; // geçilen her karede kaç toz
 
-// Level bitince topun durduğu yerden yayılan dalga.
-// Yayılma + aydınlanma, BITIS_SURESI'ni geçmemeli.
-const DALGA_YAYILMA_SURESI = 420; // en uzak kareye varması (milisaniye)
-const DALGA_AYDINLANMA_SURESI = 200; // bir karenin aydınlanıp sönmesi
+// Level bitince topun durduğu yerden yayılan dalga
 const DALGA_GUCU = 0.32; // aydınlanmanın saydamlığı
 const DALGA_TOZU_EN_COK = 2; // kare başına 1 ile bu sayı arasında toz
 
@@ -76,7 +86,6 @@ const TOZ_GUCU = 0.75;
 
 // Telefon
 const TITRESIM_SURESI = 10; // top duvara çarpınca (milisaniye)
-const KAYDIRMA_MESAFESI = 24; // parmak kaç piksel ilerleyince yön algılansın
 const DIK_EKRAN_PAYI = 0.4; // dik ekranda haritanın kenarındaki boşluk (kare)
 
 // Haritadaki sayıların anlamları
@@ -775,7 +784,8 @@ function animasyonKaresi(zaman) {
     hafizadakiYoneKay(bitis);
   }
   if (ipucuBekliyor && !kayma && !bitti) ipucuHesapla();
-  if (bitti && !gecis) {
+  // Geri tuşuna basıldıysa sonraki leveli oyunuDurdur açar
+  if (bitti && !gecis && !girisAcikMi()) {
     hedefiDegerlendir();
     dalgayiBaslat(zaman);
     gecisiBaslat();
@@ -816,8 +826,10 @@ function titresimDugmesiKur() {
 
 // --- Level geçişi ---
 
-// 1. aşama: haritada bitiş dalgası yayılır, sonunda eski harita söner
+// 1. aşama: haritada bitiş dalgası yayılır, dolu tahta durur ve söner
 function gecisiBaslat() {
+  const dalgaSonu = DALGA_YAYILMA_SURESI + DALGA_AYDINLANMA_SURESI;
+  const sonmeBasi = dalgaSonu + DOLU_TAHTA_BEKLEMESI;
   ipucuVazgec();
   // Bir level önden üret: geçişte top durur, işçi oyunla işlemci yarışına girmez
   arkadaHazirla(seviyeNo + 2);
@@ -825,13 +837,14 @@ function gecisiBaslat() {
     asama: "dalga",
     zamanlayicilar: [
       // Genelde çoktan hazırdır (arkadaHazirla); değilse dalga bitince üret
-      setTimeout(siradakiniHazirla, DALGA_YAYILMA_SURESI + DALGA_AYDINLANMA_SURESI),
-      setTimeout(yeniSeviyeyiGoster, BITIS_SURESI),
+      setTimeout(siradakiniHazirla, dalgaSonu),
+      setTimeout(yeniSeviyeyiGoster, sonmeBasi + ESKI_TAHTA_SONME_SURESI),
     ],
     efektler: [
       document.getElementById("tahta").animate([{ opacity: 1 }, { opacity: 0 }], {
-        delay: BITIS_SURESI - ESKI_HARITA_SONME_SURESI,
-        duration: ESKI_HARITA_SONME_SURESI,
+        delay: sonmeBasi,
+        duration: ESKI_TAHTA_SONME_SURESI,
+        easing: "ease-in-out",
         fill: "forwards",
       }),
     ],
@@ -891,7 +904,7 @@ function sayiyiKaydir(eskiNo) {
   const eski = document.getElementById("eskiSayi");
   const yeni = document.getElementById("yeniSayi");
   eski.textContent = eskiNo;
-  const sure = { duration: HARITA_GELIS_SURESI, easing: "ease-in-out" };
+  const sure = { duration: TAHTA_BELIRME_SURESI, easing: "ease-in-out" };
   return [
     eski.animate([{ transform: "translateY(0)" }, { transform: "translateY(-100%)" }], sure),
     yeni.animate([{ transform: "translateY(100%)" }, { transform: "translateY(0)" }], sure),
@@ -902,23 +915,28 @@ function sayiyiKaydir(eskiNo) {
   ];
 }
 
+// Tahta hafifçe büyüyerek görünür
+function tahtayiBelirt() {
+  return document.getElementById("tahta").animate(
+    [
+      { opacity: 0, transform: `scale(${TAHTA_BELIRME_BOYU})` },
+      { opacity: 1, transform: "scale(1)" },
+    ],
+    { duration: TAHTA_BELIRME_SURESI, easing: "ease-out" }
+  );
+}
+
 // 2. aşama: yeni level yumuşakça belirir
 function yeniSeviyeyiGoster() {
   seviyeyiAc(seviyeNo + 1); // içinde gecisiBitir() 1. aşamayı temizler
   gecis = {
     asama: "harita",
     zamanlayicilar: [
-      setTimeout(gecisiBitir, HARITA_GELIS_SURESI),
+      setTimeout(gecisiBitir, TAHTA_BELIRME_SURESI),
     ],
     efektler: [
       ...sayiyiKaydir(seviyeNo - 1),
-      document.getElementById("tahta").animate(
-        [
-          { opacity: 0, transform: "scale(0.96)" },
-          { opacity: 1, transform: "scale(1)" },
-        ],
-        { duration: HARITA_GELIS_SURESI, easing: "ease-out" }
-      ),
+      tahtayiBelirt(),
     ],
   };
 }
@@ -1071,20 +1089,20 @@ function bolumuYenidenBaslat() {
 function giriseDon() {
   if (girisAcikMi()) return;
   parmak = null;
-  if (kayma) {
-    // Yarım kalan kaymayı hemen tamamla; sıradaki yön uygulanmaz
-    kaymayiIlerlet(Infinity);
-    siradakiYon = null;
-  }
+  siradakiYon = null; // süren kayma sönerken biter, ardından yenisi başlamaz
+  oyundanGiriseGec(oyunuDurdur);
+}
+
+// Tahta görünmezken çağrılır: yarım iş bırakmadan oyunu durdurur
+function oyunuDurdur() {
+  if (kayma) kaymayiIlerlet(Infinity); // çok yavaş ekranda hâlâ sürüyorsa tamamla
   if (bitti) {
-    if (!gecis) hedefiDegerlendir(); // geçiş başladıysa çoktan yapıldı
+    hedefiDegerlendir(); // geçişte yapıldıysa tekrarı bir şey değiştirmez
     seviyeyiAc(seviyeNo + 1);
   }
-  gecisiBitir();
   animasyonuDurdur();
   if (ipucuBekliyor) ipucuHesapla();
   ciz();
-  girisiAc();
 }
 
 // Bütün kayıtları siler ve 1. leveli açar
@@ -1137,30 +1155,56 @@ document.addEventListener("keydown", (olay) => {
   if (!olay.repeat) yonVer(yon);
 });
 
-// Ekrandaki parmak: { id, x, y, yon }. x ve y yönün ölçüldüğü noktadır,
-// yon bu dokunuşta en son verilen yöndür.
+// Ekrandaki parmak: { id, yon, uc, donus }
+//   yon:   bu dokunuşta en son verilen yön, henüz yoksa null
+//   uc:    parmağın o yönde vardığı en uç nokta; geri dönüş buradan ölçülür
+//   donus: o yönde ilerlemenin bittiği nokta; yana dönüş buradan ölçülür
+// Yön yokken ikisi de dokunulan noktadır.
 let parmak = null;
 
 document.addEventListener("pointerdown", (olay) => {
   if (olay.pointerType === "mouse" || parmak) return; // ikinci parmağı yok say
-  if (olay.target.closest("button, dialog, #giris")) return; // butonlar, kutular ve giriş ekranı topu oynatmasın
-  parmak = { id: olay.pointerId, x: olay.clientX, y: olay.clientY, yon: null };
+  if (girisAcikMi()) return; // giriş ekranı geçişinde başlayan kaydırma sayılmaz
+  if (olay.target.closest("button, dialog")) return; // butonlar ve kutular topu oynatmasın
+  const nokta = { x: olay.clientX, y: olay.clientY };
+  parmak = { id: olay.pointerId, yon: null, uc: nokta, donus: nokta };
 });
+
+// Hareketin yönü; kısaysa ya da çaprazsa null (tahmin yapma, netleşmesini bekle)
+function netYon(dx, dy, enAz) {
+  const [yatay, dikey] = [Math.abs(dx), Math.abs(dy)];
+  if (yatay >= enAz && yatay >= YON_NETLIGI * dikey) return dx > 0 ? SAG : SOL;
+  if (dikey >= enAz && dikey >= YON_NETLIGI * yatay) return dy > 0 ? ASAGI : YUKARI;
+  return null;
+}
 
 function parmakIlerledi(olay) {
   if (!parmak || olay.pointerId !== parmak.id) return;
-  const dx = olay.clientX - parmak.x;
-  const dy = olay.clientY - parmak.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < KAYDIRMA_MESAFESI) return;
+  const nokta = { x: olay.clientX, y: olay.clientY };
+  const { yon: eski, uc, donus } = parmak;
 
-  const yatay = Math.abs(dx) > Math.abs(dy);
-  const yon = yatay ? (dx > 0 ? SAG : SOL) : dy > 0 ? ASAGI : YUKARI;
+  let yon;
+  if (!eski) {
+    yon = netYon(nokta.x - uc.x, nokta.y - uc.y, ILK_YON_MESAFESI);
+  } else {
+    // Son yöndeki ilerleme. Uzun kaydırma tek hamledir, yalnızca noktaları taşır.
+    // Yana sapma ilerlemeden çoksa parmak dönüyordur, donus yerinde kalır.
+    const ileri = (n) => (nokta.x - n.x) * eski.sutun + (nokta.y - n.y) * eski.satir;
+    const yana = Math.abs((nokta.x - donus.x) * eski.satir + (nokta.y - donus.y) * eski.sutun);
+    if (ileri(uc) > 0) parmak.uc = nokta;
+    if (ileri(donus) > 0 && ileri(donus) >= yana) parmak.donus = nokta;
 
-  // Ölçmeye buradan devam et; parmak kalkmadan dönerse yeni yön de algılanır
-  parmak.x = olay.clientX;
-  parmak.y = olay.clientY;
-  if (yon === parmak.yon) return; // aynı yönde uzun kaydırma tek hamledir
+    const geri = eski.satir ? (eski.satir > 0 ? YUKARI : ASAGI) : eski.sutun > 0 ? SOL : SAG;
+    const n = [parmak.uc, parmak.donus].map((p) =>
+      netYon(nokta.x - p.x, nokta.y - p.y, YON_DEGISTIRME_MESAFESI)
+    );
+    if (n[0] === geri) yon = geri;
+    else if (n[1] !== eski && n[1] !== geri) yon = n[1];
+  }
+  if (!yon) return;
+
   parmak.yon = yon;
+  parmak.uc = parmak.donus = nokta;
   yonVer(yon);
 }
 

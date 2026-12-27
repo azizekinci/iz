@@ -188,14 +188,11 @@
     }
 
     /* Giriş ekranı: oyunun üstünü örter */
-    #giris, .girisSonmesi {
+    #giris {
       position: fixed;
       inset: 0;
       z-index: 2;
       background: var(--arkaplan, #171c22);
-    }
-    .girisSonmesi { pointer-events: none; }
-    #giris {
       box-sizing: border-box;
       padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
       display: flex;
