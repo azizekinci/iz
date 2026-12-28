@@ -108,6 +108,7 @@ const KAYIT_ADI = "boyama-oyunu-seviye"; // kalınan level
 const TUTTURULAN_KAYIT_ADI = "boyama-oyunu-tutturulan-2"; // hedefi tutturulan leveller: [3, 7, ...]
 const IPUCU_KAYIT_ADI = "boyama-oyunu-ipucu-2"; // ipucu hakkı kullanılan son level
 const REKOR_KAYIT_ADI = "boyama-oyunu-rekorlar-2"; // hedeften az hamle: { "312": 29 }
+const HAZIR_KAYIT_ADI = "boyama-oyunu-harita-2"; // 300'den sonra: açık levelin üretilmiş hali. Üretici değişirse sondaki sayı artmalı
 const ESKI_KAYITLAR = ["boyama-oyunu-tutturulan", "boyama-oyunu-ipucu", "boyama-oyunu-rekorlar"];
 
 let seviyeNo; // 1'den başlar
@@ -201,10 +202,27 @@ function yenidenBaslat() {
 // İlk leveller seviyeler.js'te hazır, sonrasını uretici.js üretir
 function seviyeyiGetir(no) {
   if (hazirSeviyeler.get(no)) return hazirSeviyeler.get(no);
-  const s = no <= SEVIYELER.length ? SEVIYELER[no - 1] : seviyeUret(no);
-  // Hedef önceden hesaplandıysa hedefler.js'ten, yoksa hızlı aramadan gelir
-  const hazirHedef = HEDEFLER[no - 1];
-  return { ...s, hedef: hazirHedef ? hazirHedef.cozum.length : cozucu.hizliHedef(s) };
+  // İlk 300 levelin haritası ve hedefi hedefler.js'te hazırdır
+  const hazir = HEDEFLER[no - 1];
+  if (hazir) {
+    const s = no <= SEVIYELER.length ? SEVIYELER[no - 1] : koduAc(hazir.kod);
+    return { ...s, hedef: hazir.cozum.length };
+  }
+  const saklanan = kayitOku(HAZIR_KAYIT_ADI);
+  if (saklanan && saklanan.no === no) return saklanan.seviye;
+  const s = seviyeUret(no);
+  return { ...s, hedef: cozucu.hizliHedef(s) };
+}
+
+// "13 1 9lf.7pj...": topun satırı ve sütunu, sonra haritanın satırları. Her
+// satır ikilik bir sayıdır (1 duvar, 0 yol), 36 tabanında yazılır.
+// Dış kenar duvar olduğu için ilk satır hep 1'lerden oluşur, sütun sayısını verir.
+function koduAc(kod) {
+  const [satir, sutun, satirlar] = kod.split(" ");
+  return {
+    baslangic: { satir: Number(satir), sutun: Number(sutun) },
+    harita: satirlar.split(".").map((s) => [...parseInt(s, 36).toString(2)].map(Number)),
+  };
 }
 
 // Tarayıcı localStorage'ı engelliyorsa hata verir; oyun kayıtsız devam eder
@@ -930,9 +948,9 @@ function isciyiKur() {
           postMessage({ tur: "ipucu", istek: data.istek, ok });
           return;
         }
-        const { no, hazirHedef } = data;
+        const { no } = data;
         const seviye = uret(no);
-        seviye.hedef = hazirHedef || cozucu.hizliHedef(seviye);
+        seviye.hedef = cozucu.hizliHedef(seviye);
         postMessage({ tur: "seviye", no, seviye });
       };
     `;
@@ -951,10 +969,9 @@ function isciyiKur() {
 }
 
 function arkadaHazirla(no) {
-  if (!isci || no <= SEVIYELER.length || hazirSeviyeler.has(no)) return;
+  if (!isci || HEDEFLER[no - 1] || hazirSeviyeler.has(no)) return;
   hazirSeviyeler.set(no, null); // istendi, henüz gelmedi
-  const hazirHedef = HEDEFLER[no - 1];
-  isci.postMessage({ tur: "seviye", no, hazirHedef: hazirHedef && hazirHedef.cozum.length });
+  isci.postMessage({ tur: "seviye", no });
 }
 
 function siradakiniHazirla() {
@@ -1123,6 +1140,8 @@ function seviyeyiAc(no) {
   for (const eski of hazirSeviyeler.keys()) if (eski <= no) hazirSeviyeler.delete(eski);
   hedef = hedefiBul(no);
   seviyeyiKaydet(no);
+  // Yeniden üretmek yavaş telefonda açılışı bekletir
+  if (!HEDEFLER[no - 1]) kayitYaz(HAZIR_KAYIT_ADI, { no, seviye });
   temayiUygula(no);
   yenidenBaslat();
   boyutlandir(); // haritanın boyutu ve şekli değişti
@@ -1172,7 +1191,7 @@ function oyunuDurdur() {
 
 // Bütün kayıtları siler ve 1. leveli açar
 function ilerlemeyiSil() {
-  kayitlariSil([KAYIT_ADI, TUTTURULAN_KAYIT_ADI, IPUCU_KAYIT_ADI, REKOR_KAYIT_ADI]);
+  kayitlariSil([KAYIT_ADI, TUTTURULAN_KAYIT_ADI, IPUCU_KAYIT_ADI, REKOR_KAYIT_ADI, HAZIR_KAYIT_ADI]);
   ipucuKullanilan = null;
   seviyeyiAc(1);
 }

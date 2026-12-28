@@ -222,6 +222,11 @@ for (let no = ILK; no <= SON; no++) {
   if (gorulen.has(metin)) console.log(`NOT    Seviye ${no}: ${gorulen.get(metin)}. level ile aynı harita`);
   gorulen.set(metin, no);
 
+  // hedefler.js'teki hazır harita üreticininkiyle aynı mı?
+  const satirlar = seviye.harita.map((s) => parseInt(s.join(""), 2).toString(36)).join(".");
+  const kod = `${seviye.baslangic.satir} ${seviye.baslangic.sutun} ${satirlar}`;
+  if (hedef && hedef.kod !== kod) sorunlar.push("hazır harita eski (node hedef-hesapla.js ile yenile)");
+
   if (hedef && sorunlar.length === 0) hedef.kesin ? kesinHedef++ : bulunanHedef++;
 
   if (no > seviyeler.length) {

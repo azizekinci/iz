@@ -1,7 +1,8 @@
-// 1-300 arası levellerin hamle hedefini hesaplar ve hedefler.js'e yazar.
+// 1-300 arası levellerin hamle hedefini hesaplar, haritalarıyla birlikte
+// hedefler.js'e yazar. Böylece oyun bu levelleri üretmek için beklemez.
 //
 // !!! ÖNEMLİ: uretici.js'te harita üretimi (veya seviyeler.js'teki bir harita)
-// değişirse hedefler eski haritalara ait kalır. Bu betiği yeniden çalıştır:
+// değişirse hedefler.js'te eski haritalar kalır. Bu betiği yeniden çalıştır:
 //
 //   node hedef-hesapla.js        (hesapla, yaklaşık 2-3 dakika)
 //   node uretici.test.js         (her hedefi gerçek hamlelerle dene)
@@ -50,8 +51,8 @@ function dagit(leveller, sonuclar) {
         if (kuyruk.length > 0) isci.postMessage(kuyruk.shift());
         else bitti(isci.terminate());
       };
-      isci.on("message", ({ no, cozum, kesin }) => {
-        sonuclar[no - 1] = { cozum, kesin };
+      isci.on("message", ({ no, kod, cozum, kesin }) => {
+        sonuclar[no - 1] = { kod, cozum, kesin };
         isVer();
       });
       // Bir işçi hata verirse yarım dosya yazmadan dur
@@ -67,11 +68,13 @@ function dagit(leveller, sonuclar) {
 
 function yaz(sonuclar, t0) {
   const satirlar = sonuclar.map(
-    ({ cozum, kesin }, i) => `  { cozum: "${cozum}", kesin: ${kesin} }, // ${i + 1}: ${cozum.length}`
+    ({ kod, cozum, kesin }, i) =>
+      `  { kod: "${kod}", cozum: "${cozum}", kesin: ${kesin} }, // ${i + 1}: ${cozum.length}`
   );
   const metin = `// Bu dosyayı hedef-hesapla.js yazar, elle değiştirme.
 // Sırayla 1., 2., 3. ... levelin bulunan en kısa çözümü; hedef onun uzunluğudur.
 // kesin: true ise daha kısa çözüm olmadığı kanıtlandı.
+// kod: levelin haritası (game.js'teki koduAc çözer).
 const HEDEFLER = [
 ${satirlar.join("\n")}
 ];
@@ -81,6 +84,12 @@ ${satirlar.join("\n")}
   const kesin = sonuclar.filter((s) => s.kesin).length;
   console.log(`Kesin en az hamle: ${kesin}, en iyi bulunan: ${SON_LEVEL - kesin}`);
   console.log(`hedefler.js yazıldı, ${Math.round((Date.now() - t0) / 1000)} saniye sürdü.`);
+}
+
+// Haritayı kısaca yazar; biçimi game.js'teki koduAc'ta açıklanır
+function kodla({ harita, baslangic }) {
+  const satirlar = harita.map((satir) => parseInt(satir.join(""), 2).toString(36));
+  return `${baslangic.satir} ${baslangic.sutun} ${satirlar.join(".")}`;
 }
 
 // İşçi: gelen her leveli çözer
@@ -97,6 +106,6 @@ function hesapla() {
     const enIyi = [...bulunan, seviye.cozum]
       .filter(Boolean)
       .reduce((a, b) => (b.length < a.length ? b : a));
-    parentPort.postMessage({ no, ...cozucu.kesinArama(p, enIyi, KESIN_SURE, DURUM_SINIRI) });
+    parentPort.postMessage({ no, kod: kodla(seviye), ...cozucu.kesinArama(p, enIyi, KESIN_SURE, DURUM_SINIRI) });
   });
 }
