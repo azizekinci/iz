@@ -59,13 +59,14 @@ const ISIK_ACIKLIGI = 0.7; // iz, dalga ve tozların rengi
 
 // Bütün temalarda aynı kalan renkler
 const RENKLER = {
-  cizgi: "rgba(0, 0, 0, 0.32)", // kareleri ayıran çizgi
-  duvarGolgesi: "rgba(0, 0, 0, 0.3)", // duvarların yola düşen gölgesi
+  cizgi: "rgba(0, 0, 0, 0.24)", // kareleri ayıran çizgi
+  duvarGolgesi: "rgba(0, 0, 0, 0.26)", // duvarların yola düşen gölgesi
   topIsik: "#e4e1da",
   topOrta: "#b9b5ac",
   topKoyu: "#6d6962",
   topKenar: "#3b3935", // ışığın hiç gelmediği sağ alt
   topParlama: "rgba(255, 255, 255, 0.85)",
+  topDikisi: "rgba(0, 0, 0, 0.2)", // topla dönen çizgi, yuvarlandığını gösterir
 };
 
 const SAYAC_ALANI = 44; // haritanın altında sayaca ayrılan yer (piksel)
@@ -178,7 +179,7 @@ const topGolgesi = document.createElement("canvas"); // 2x2 kare, topun yere de�
 const izResmi = document.createElement("canvas"); // solda sönmüş, sağda taze iz
 let kare; // en alttaki karelerin piksel boyutu, boyutlandir() hesaplar
 let bakis; // haritadaki yerleri ekrana çevirir (tahta.js)
-let resimler; // { bos, boyali }: tahtanın hazır çizimleri (tahta.js)
+let resimler; // { bos, boyali, ustler }: tahtanın hazır çizimleri (tahta.js)
 let durgunHarita = null; // durgun hangi harita için çizildi
 let durgunBoyali; // durgun'a işlenmiş boyalı kareler
 let tema; // açık levelin renkleri, TEMALAR'dan biri
@@ -526,7 +527,7 @@ function dalgayiCiz() {
     if (oran <= 0 || oran >= 1) continue;
     ctx.globalAlpha = DALGA_GUCU * Math.sin(Math.PI * oran); // yumuşak artıp azalır
     const parca = new Path2D();
-    zeminDortgeni(parca, bakis, sutun, satir, sutun + 1, satir + 1);
+    yatayDortgen(parca, bakis, sutun, satir, sutun + 1, satir + 1);
     ctx.fill(parca);
   }
   ctx.globalAlpha = 1;
@@ -595,13 +596,49 @@ function topGolgesiniHazirla(z, r) {
 // kayikX ve kayikY ezilirken duvara yaslanma payıdır (kare).
 // Konum piksele yuvarlanmaz; yuvarlansaydı top titreyerek ilerlerdi.
 function topuKoy(c, b, satir, sutun, en = 1, boy = 1, kayikX = 0, kayikY = 0) {
-  const v = satir + 0.5;
+  const [u, v] = [sutun + 0.5, satir + 0.5];
   const k = b.kare * b.olcek(v);
-  const x = b.x(sutun + 0.5, v) + kayikX * k;
-  const y = b.y(v) + kayikY * k;
-  const koy = (resim, my) => c.drawImage(resim, x - k * en, my - k * boy, 2 * k * en, 2 * k * boy);
-  koy(topGolgesi, y);
-  koy(topResmi, y - TOP_YUKSEKLIGI * k);
+  const koy = (resim, z) => {
+    // z: topun merkezi yerden yarıçapı kadar yukarıda, gölge yerdedir
+    const x = b.x(u, v, z) + kayikX * k;
+    const y = b.y(v, z) + kayikY * k;
+    c.drawImage(resim, x - k * en, y - k * boy, 2 * k * en, 2 * k * boy);
+    return [x, y];
+  };
+  koy(topGolgesi, 0);
+  const [x, y] = koy(topResmi, TOP_YARICAPI);
+  topuYuvarla(b, satir, sutun);
+  topDikisiniCiz(c, b.topEkseni, x, y, k * TOP_YARICAPI * en, k * TOP_YARICAPI * boy);
+}
+
+// Dikiş, topun çevresini dolaşan bir çemberdir. topEkseni çemberin dik
+// doğrultusudur (x sağa, y aşağı, z oyuncuya); top ilerledikçe onunla döner.
+function topuYuvarla(b, satir, sutun) {
+  b.topEkseni ??= { x: 0.55, y: -0.35, z: 0.76 };
+  const e = b.topEkseni;
+  const onceki = b.topYeri ?? { satir, sutun };
+  b.topYeri = { satir, sutun };
+  for (const [eksen, yol] of [["x", sutun - onceki.sutun], ["y", satir - onceki.satir]]) {
+    const aci = yol / TOP_YARICAPI;
+    const [a, z] = [e[eksen], e.z];
+    e[eksen] = a * Math.cos(aci) + z * Math.sin(aci);
+    e.z = z * Math.cos(aci) - a * Math.sin(aci);
+  }
+}
+
+function topDikisiniCiz(c, { x: ex, y: ey, z: ez }, x, y, rx, ry) {
+  // Çember ekranda elips görünür; yalnızca öne bakan yarısı çizilir
+  const egim = Math.atan2(ex, -ey);
+  const onde = ez > 0 ? 0 : Math.PI;
+  c.save();
+  c.translate(x, y);
+  c.scale(rx, ry);
+  c.beginPath();
+  c.ellipse(0, 0, 0.98, 0.98 * Math.abs(ez), egim, onde, onde + Math.PI);
+  c.restore();
+  c.strokeStyle = RENKLER.topDikisi;
+  c.lineWidth = rx * 0.09;
+  c.stroke();
 }
 
 function topuCiz() {
@@ -634,7 +671,8 @@ function ciz() {
   boyaUcunuCiz();
   dalgayiCiz();
   iziCiz();
-  topuCiz(); // top haritanın üstünde görünsün diye sonra çizilir
+  topuCiz();
+  ustleriSil(ctx, resimler.ustler); // öndeki duvarlar topu, izi ve dalgayı örter
   tozlariCiz();
   ipucuCiz();
   sayaciYaz();

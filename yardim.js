@@ -145,13 +145,14 @@ function ornegiCiz(t) {
     c.fillStyle = tema.isik;
     const yol = new Path2D();
     ORNEK.harita.forEach((dizi, s) =>
-      dizi.forEach((d, u) => d !== 1 && zeminDortgeni(yol, b, u, s, u + 1, s + 1))
+      dizi.forEach((d, u) => d !== 1 && yatayDortgen(yol, b, u, s, u + 1, s + 1))
     );
     c.fill(yol);
     c.globalAlpha = 1;
   }
 
   topuKoy(c, b, satir, sutun);
+  ustleriSil(c, ornekResimleri.ustler);
   if (adim.parmak) parmagiCiz(c, b, t);
 
   if (adim.sayac) {
@@ -169,9 +170,9 @@ function parmagiCiz(c, b, t) {
   c.strokeStyle = tema.isik;
   c.lineWidth = b.kare * 0.04;
   c.beginPath();
-  // Bloğun üstünde: ön yüzü kadar yukarıda
+  // Ortadaki bloğun üstünde
   const v = ORNEK.harita.length / 2;
-  const y = b.y(v) - (DUVAR_YUZU / 2) * b.kare;
+  const y = b.y(v, 1);
   c.arc(b.x(b.orta - 0.55 + 1.1 * oran, v), y, b.kare * 0.2, 0, Math.PI * 2);
   c.stroke();
   c.globalAlpha = 1;

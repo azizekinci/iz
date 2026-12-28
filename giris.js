@@ -135,6 +135,7 @@ function logoyuCiz(t) {
     basla += sure + LOGO_ARASI;
   }
   topuKoy(c, logoBakisi, satir, sutun);
+  ustleriSil(c, logoResimleri.ustler);
   return t < LOGO_BEKLEME + 4 * (sure + LOGO_ARASI);
 }
 
